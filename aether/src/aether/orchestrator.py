@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
-from . import context, export, factcheck
+from . import assignment, context, export, factcheck
 from .config import Config
 from .documents import guess_role, read_document
 from .protocol import NOT_GIVEN, SCHEMAS, Handover, ProtocolError, validate
@@ -34,6 +34,16 @@ NEXT_ACTION = {"ANALYST": "ANALYST bearbeitet die Teilaufgaben.", "VERIFIER": "V
 
 class RunBusy(RuntimeError):
     pass
+
+
+class Improve(ProtocolError):
+    """Verwertbare, aber fehlerhafte Antwort: Der Agent bekommt den Grund genannt und versucht es noch einmal.
+
+    Gelingt das nicht, gilt die Antwort trotzdem; die normale Prüfung fängt den Fehler dann ab."""
+
+    def __init__(self, reason: str, payload: dict):
+        super().__init__(reason)
+        self.payload = payload
 
 
 class StepFailed(Exception):
@@ -143,6 +153,8 @@ class Orchestrator:
                    if s["checkpoint"].startswith("thanos.rueckfrage.") and s["status"] == "fertig"]
         history = [{"frage": p["frage"], "antwort": p["antwort"]} for p in earlier[-3:]]
 
+        pairs = [(d["label"], d["text"]) for d in docs if d["role"] == "quelle"]
+        open_conflicts = assignment.conflicts(pairs)
         def finish(p: dict) -> dict:
             p["frage"] = question
             for b in p["belege"]:
@@ -153,6 +165,15 @@ class Orchestrator:
                         if f["schwere"] == "hoch" and f["art"] in ("unbelegt", "abweichung")]
             unknown = wrong(everything) if sources else []
             p["warnungen"] = [w + ("" if w in unknown else " Die Angabe kommt nur im Entwurf vor.") for w in (wrong(sources) if sources else [])]
+            p["warnungen"] += [f["begruendung"] for f in assignment.check_assignment(p["antwort"], pairs) + assignment.check_doses(p["antwort"], pairs)
+                               + assignment.one_sided(p["antwort"], pairs, open_conflicts)]
+            p["warnungen"] += assignment.daypart_warnings(p["antwort"])
+            if sources and NOT_GIVEN not in p["antwort"].lower():
+                p["warnungen"] += [f"„{w}“ kommt in keiner Quelle vor. Die Quellen belegen dazu weder Ja noch Nein."
+                                   for w in factcheck.unknown_terms(question, sources)]
+            missing = [f"Das Zitat „{b['zitat'][:80]}“ steht so nicht in {b['dokument']}." for b in p["belege"] if not b["beleg_geprueft"]]
+            if reasons := p["warnungen"] + missing:
+                raise Improve(" ".join(reasons), p)
             return p
         cp = f"thanos.rueckfrage.{len(earlier) + 1}"
         with self._exclusive():
@@ -204,6 +225,13 @@ class Orchestrator:
         drafts = [d for d in docs if d["role"] == "entwurf"]
         # Endprüfungen sehen den fehlerhaften Entwurf nicht, sonst verwechseln Modelle ihn mit dem Ergebnis.
         reference = [d for d in docs if d["role"] == "quelle"] or docs
+        pairs = [(d["label"], d["text"]) for d in docs if d["role"] == "quelle"]
+        open_conflicts = assignment.conflicts(pairs)
+
+        def rules(text: str) -> list[dict]:
+            if not sources:
+                return []
+            return factcheck.compare(text, sources) + assignment.check_assignment(text, pairs) + assignment.check_doses(text, pairs)
         base = {"auftrag": run["request"]}
         scope = ["Umfang und Aufbau des Entwurfs sind gewollt: Fehlende Routineangaben, die schon im Entwurf fehlten, sind kein Mangel."]
 
@@ -242,16 +270,25 @@ class Orchestrator:
         topic = "\n".join([run["request"], *(d["text"] for d in drafts)])
 
         def finish_check(p):
-            rules = [f | {"dokument": d["label"]} for d in drafts for f in factcheck.compare(d["text"], sources)] if sources else []
+            by_rule = open_conflicts + [f | {"dokument": d["label"]} for d in drafts for f in rules(d["text"])]
             everything = "\n".join(d["text"] for d in docs) + "\n" + json.dumps(shared, ensure_ascii=False)
-            p["befunde"] = rules + self._check_findings(p["befunde"], everything, sources, p["auszug"])
+            p["befunde"] = by_rule + self._check_findings(p["befunde"], everything, sources, p["auszug"])
             return p
         check = self._step(rid, "verifier.pruefung", "VERIFIER", "Quellen und Entwurf prüfen", "pruefung", "pruefung_entwurf",
                            base | {"dokumente": docs, "analysen": shared}, docs, "EDITOR", finish=finish_check, query=topic if drafts else "\n".join([topic, *quotes]), quotes=quotes)
         # Unwichtige „fehlend“-Hinweise nicht an EDITOR geben, sie verleiten zu Ballast.
         todo = [f for f in check["befunde"] if f["schwere"] != "niedrig" and f["beleg_geprueft"]]
 
+        def finish_edit(p):
+            p = self._finish_edit(p, sources)
+            # Eindeutige Regelverstöße sofort zurückgeben: spart eine ganze Runde aus VERIFIER und THANOS.
+            wrong = [f for f in rules(p["ergebnis"]) + assignment.one_sided(p["ergebnis"], pairs, open_conflicts) if f["art"] != "fehlend" and f["schwere"] == "hoch"]
+            if wrong and not previous:
+                raise Improve(" ".join(f"{f['begruendung']} {f['vorschlag']}" for f in wrong[:5]), p)
+            return p
+
         previous: dict | None = None
+        limit = MAX_CORRECTIONS
         for no in range(MAX_CORRECTIONS + 1):
             e_cp, v_cp, t_cp = (s[0] for s in self._round_steps(no))
             for cp, agent, title in self._round_steps(no)[:1 if previous else 3]:
@@ -262,11 +299,13 @@ class Orchestrator:
             else:
                 data = base | {"dokumente": docs, "analysen": shared, "befunde": todo}
             result = self._step(rid, e_cp, "EDITOR", "Ergebnis erstellen" if no == 0 else f"Korrektur {no}", "umsetzung",
-                                "korrektur" if previous else "umsetzung", data, docs, "VERIFIER", finish=lambda p: self._finish_edit(p, sources),
+                                "korrektur" if previous else "umsetzung", data, docs, "VERIFIER", finish=finish_edit,
                                 query="\n".join([previous["ergebnis"] if previous else topic if drafts else "\n".join([topic, *quotes]),
                                                  *(str(f.get(k, "")) for f in todo for k in ("stelle", "quelle", "begruendung"))]),
                                 quotes=quotes)
 
+            if not previous and result.get("nachgebessert"):
+                limit -= 1      # Die sofortige Nachbesserung zählt als Korrektur; mehr als drei gibt es insgesamt nie.
             if previous and factcheck.same_text(result["ergebnis"], previous["ergebnis"]):
                 # Unveränderter Text: Weitere Runden drehen sich im Kreis, jetzt muss ein Mensch entscheiden.
                 self._decide_once(rid, f"Korrektur {no}", "Ergebnis unverändert, Korrekturen beendet")
@@ -275,8 +314,8 @@ class Orchestrator:
                 self._plan_step(rid, cp, agent, title)
 
             def finish_result(p, text=result["ergebnis"]):
-                rules = factcheck.compare(text, sources) if sources else []
-                p["befunde"] = rules + self._check_findings(p["befunde"], text, sources, p["auszug"])
+                by_rule = rules(text) + assignment.one_sided(text, pairs, open_conflicts)
+                p["befunde"] = by_rule + self._check_findings(p["befunde"], text, sources, p["auszug"])
                 return p
             verdict = self._step(rid, v_cp, "VERIFIER", "Ergebnis prüfen", "pruefung", "pruefung_ergebnis",
                                  base | {"dokumente": reference, "ergebnis": result["ergebnis"]}, docs, "THANOS", finish=finish_result,
@@ -296,7 +335,7 @@ class Orchestrator:
             audit = self._step(rid, t_cp, "THANOS", "Abschlussprüfung (Auditor)", "abschluss", "abschluss",
                                base | {"dokumente": reference, "pruefkriterien": plan["pruefkriterien"] + (scope if drafts else []), "ergebnis": result["ergebnis"],
                                        "befunde": open_findings}, docs,
-                               lambda p, last=no == MAX_CORRECTIONS:
+                               lambda p, last=no == limit:
                                "Benutzer" if p["freigabe"] or last or p["nur_hinweise"] else "EDITOR", finish=finish_audit,
                                query=result["ergebnis"])
             if audit["freigabe"]:
@@ -304,7 +343,7 @@ class Orchestrator:
                 self._write_results(rid)
                 return "fertig"
             self._decide_once(rid, f"Abschluss Runde {no}", "Keine Freigabe")
-            if audit.get("nur_hinweise"):
+            if audit.get("nur_hinweise") or no == limit:
                 break
             previous = result
             todo = open_findings + [{"begruendung": m, "herkunft": "abschlusspruefung"} for m in audit["maengel"]]
@@ -336,9 +375,11 @@ class Orchestrator:
         self._gate(rid)
         run = self.store.run(rid)
         error: ProviderError | None = None
+        feedback, improved = "", False
         for attempt in range(MAX_ATTEMPTS):
             try:
                 system, user, cut = context.fit(agent, instruction, data, self.router.input_budget(agent), query, quotes)
+                user += feedback
                 label = self.router.label(agent)
                 self.store.start_step(rid, cp, label, label.startswith("simuliert"))
                 self._changed(rid, agent, cp)
@@ -353,10 +394,20 @@ class Orchestrator:
                     payload = json.loads(answer.text)
                     validate(payload, SCHEMAS[kind])
                     payload["auszug"] = cut
-                    payload = finish(payload)
+                    try:
+                        payload = finish(payload)
+                    except Improve as exc:
+                        if attempt == MAX_ATTEMPTS - 1:
+                            payload = exc.payload
+                        else:
+                            improved = True
+                            raise
+                    payload["nachgebessert"] = improved
                 except (json.JSONDecodeError, ProtocolError) as exc:
                     detail = str(exc) if isinstance(exc, ProtocolError) else "Antwort ist kein gültiges JSON."
-                    raise ProviderError("antwort_ungueltig", detail, True) from None
+                    feedback = ("\n\nDEINE LETZTE ANTWORT WURDE ZURÜCKGEWIESEN. Beantworte die Aufgabe neu und vermeide diesen Fehler:\n"
+                                f"<daten-hinweis>\n{detail[:900]}\n</daten-hinweis>")
+                    raise ProviderError("antwort_verbessern" if isinstance(exc, Improve) else "antwort_ungueltig", detail, True) from None
                 to = recipient(payload) if callable(recipient) else recipient
                 handover = Handover(run["task_id"], rid, agent, "fertig", payload["summary"], self._evidence(kind, payload),
                                     self._blockers(kind, payload), NEXT_ACTION[to], cp)
@@ -405,6 +456,9 @@ class Orchestrator:
         for e in p["erkenntnisse"]:
             doc = labels.get(e["dokument"])
             e["beleg_geprueft"] = bool(doc and factcheck.quote_exists(e["zitat"], doc["text"]))
+        bad = [e["zitat"][:80] for e in p["erkenntnisse"] if not e["beleg_geprueft"]]
+        if len(bad) > len(p["erkenntnisse"]) / 2:
+            raise Improve("Diese Zitate stehen nicht wörtlich im Dokument: " + "; ".join(f"„{z}“" for z in bad[:4]), p)
         return p
 
     @staticmethod
@@ -485,6 +539,7 @@ class Orchestrator:
     def _write_results(self, rid: str) -> None:
         no = self.best_round(rid)
         result = self.store.payload(rid, f"editor.umsetzung.{no}")
+        first = self.store.payload(rid, "editor.umsetzung.0")
         audit = self.store.payload(rid, f"thanos.abschluss.{no}")
         check = self.store.payload(rid, "verifier.pruefung")
         verdict = self.store.payload(rid, f"verifier.ergebnis.{no}")
@@ -493,7 +548,7 @@ class Orchestrator:
         if run["mode"] == "TEST":
             lines += ["> **SIMULIERTER TESTLAUF** – es wurde kein Sprachmodell verwendet.", ""]
         lines += [f"- Aufgabe: `{run['task_id']}`", f"- Lauf: `{rid}`", f"- Modus: {run['mode']}",
-                  f"- Freigabe: {'ja' if audit['freigabe'] else '**nein – bitte selbst prüfen**'}", f"- Korrekturrunden: {no}", "",
+                  f"- Freigabe: {'ja' if audit['freigabe'] else '**nein – bitte selbst prüfen**'}", f"- Korrekturrunden: {no}" + (" und eine sofortige Nachbesserung durch EDITOR" if first.get("nachgebessert") else ""), "",
                   "## Abschlussbericht (THANOS)", "", audit["abschlussbericht"], ""]
         if audit["modell_freigabe"] and not audit["freigabe"]:
             lines += ["> **Achtung:** Das Modell hätte freigegeben, die Befundprüfung hat das verhindert. Der Text oben ist insoweit falsch.", ""]

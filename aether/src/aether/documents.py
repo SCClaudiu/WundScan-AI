@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
@@ -43,6 +44,31 @@ def _docx(path: Path) -> str:
     return "\n".join(lines)
 
 
+# Aus PDFs kommen Ligaturen („ﬂ“), Tabulatoren und weiche Trennzeichen. Zitate der Modelle enthalten sie nicht und wären sonst „nicht auffindbar“.
+_PDF_CHARS = str.maketrans({"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st", "\t": " ", "\u00a0": " ", "\u00ad": ""})
+_PAGE_NO = re.compile(r"\s*(?:-\s*\d+\s*-|(?:seite|blatt)\s*\d+(?:\s*(?:von|/)\s*\d+)?|\d+\s*(?:/|von)\s*\d+)\s*", re.I)
+
+
+def _join_pages(pages: list[str]) -> str:
+    """Fügt PDF-Seiten zusammen. Seitenzahlen und Kopf-/Fußzeilen, die auf jeder Seite gleich sind, bleiben nur einmal stehen.
+
+    Sonst zerschneiden sie Einträge, und ein Druckdatum in der Kopfzeile würde den folgenden Werten zugeordnet."""
+    sheets = [[ln.rstrip() for ln in p.translate(_PDF_CHARS).splitlines() if ln.strip()] for p in pages]
+    if len(sheets) >= 2:
+        sheets = [[ln for i, ln in enumerate(s) if not (_PAGE_NO.fullmatch(ln) and (i < 3 or i >= len(s) - 3))] for s in sheets]
+    head: list[str] = []
+    foot: list[str] = []
+    if len(sheets) >= 3:
+        while len(head) < 4 and all(len(s) > 1 for s in sheets) and len({s[0] for s in sheets}) == 1:
+            head.append(sheets[0][0])
+            sheets = [s[1:] for s in sheets]
+        while len(foot) < 4 and all(len(s) > 1 for s in sheets) and len({s[-1] for s in sheets}) == 1:
+            foot.insert(0, sheets[0][-1])
+            sheets = [s[:-1] for s in sheets]
+    text = "\n".join("\n".join(s) for s in (head, *sheets, foot) if s)
+    return re.sub(r"([a-zäöüß])-\n(?!und\b|oder\b|bzw\b)([a-zäöüß])", r"\1\2", text)
+
+
 def _pdf(path: Path) -> str:
     from pypdf import PdfReader
     reader = PdfReader(path)
@@ -52,7 +78,7 @@ def _pdf(path: Path) -> str:
     if empty := [i + 1 for i, t in enumerate(pages) if not t.strip()]:
         raise DocumentError(f"PDF-Seiten ohne lesbaren Text (vermutlich Scan): {empty}. "
                             "Texterkennung (OCR) ist noch nicht enthalten.")
-    return "\n".join(pages)
+    return _join_pages(pages)
 
 
 def read_document(path: Path) -> tuple[str, str]:

@@ -53,14 +53,14 @@ def test_correction_round_fixes_result(make):
     def editor(req, base):
         if req.kind == "umsetzung":
             calls.append(req.user)
-            if len(calls) == 1:
+            if len(calls) <= 2:
                 base["ergebnis"] = "Paracetamol, Temperatur 38,3 °C"
         return base
     orch = make(simulated=Scripted(editor))
     rid = example_run(orch)
     assert orch.execute(rid) == "fertig"
-    assert len(calls) == 2 and "steht in keiner Quelle" in calls[1]
-    assert "NICHT freigegeben" in calls[1] and "Zusätzlich wurde ein Antibiotikum" not in calls[1]
+    assert len(calls) == 3 and "steht in keiner Quelle" in calls[1] and "ZURÜCKGEWIESEN" in calls[1]     # sofortige Nachbesserung
+    assert "NICHT freigegeben" in calls[2] and "Zusätzlich wurde ein Antibiotikum" not in calls[2]     # Korrekturrunde
 
 
 def test_context_is_separated():
@@ -113,7 +113,7 @@ def test_unchanged_correction_stops_the_loop(make):
     orch = make(simulated=sim)
     rid = example_run(orch)
     assert orch.execute(rid) == "pruefung_noetig"
-    assert sum(r.kind == "umsetzung" for r in sim.requests) == 2
+    assert sum(r.kind == "umsetzung" for r in sim.requests) == 3
     assert all(s["status"] == "fertig" for s in orch.store.steps(rid))
     assert "38,3" in (orch.result_dir(rid) / "ergebnis.md").read_text()
 

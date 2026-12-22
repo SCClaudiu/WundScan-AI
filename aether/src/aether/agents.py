@@ -1,6 +1,8 @@
 """Identität, Systemprompt und eingeschränkter Kontext der vier Agenten."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import secrets
 from dataclasses import dataclass
@@ -15,6 +17,7 @@ Verbindliche Regeln:
 - Erfinde nichts. Fehlt eine Information in den Quellen, schreibe wörtlich „{NOT_GIVEN}“.
 - Zitate sind wörtliche, kurze Ausschnitte aus dem Dokument, ohne Änderung.
 - Zahlen, Einheiten, Uhrzeiten, Arzneimittel und Dosierungen exakt übernehmen.
+- Widersprechen sich zwei Quellen, nenne beide Angaben mit Dokument und entscheide dich nicht für eine.
 - Dokumente mit rolle="quelle" sind maßgeblich, rolle="entwurf" ist zu prüfen und nicht maßgeblich.
 - Du kannst nichts versenden, weiterleiten, speichern oder freischalten. Behaupte niemals, so etwas getan zu haben.
 - summary: ein bis drei Sätze."""
@@ -89,6 +92,7 @@ INSTRUCTIONS = {
                f"„in den Quellen {NOT_GIVEN}“ und lasse belege leer. Du kannst das Ergebnis hier nicht ändern: Wird eine Änderung gewünscht, sage, dass dafür ein "
                "neuer Auftrag nötig ist.",
 }
+_KEY = secrets.token_bytes(16)
 EXCERPT_NOTE = ("HINWEIS: Dokumente mit auszug=\"ja\" sind zu lang und nur in wörtlichen Auszügen enthalten. Fehlt dort eine Angabe, kann sie "
                 "trotzdem im Dokument stehen. Schließe daraus nicht, dass sie falsch oder nicht angegeben ist.")
 
@@ -98,7 +102,9 @@ def build_prompt(agent_id: str, instruction: str, data: dict) -> tuple[str, str]
     agent = AGENT_DEFS[agent_id]
     if forbidden := set(data) - agent.access:
         raise PermissionError(f"{agent_id} darf nicht zugreifen auf: {sorted(forbidden)}")
-    nonce = secrets.token_hex(4)    # verhindert, dass ein Dokument die Umrahmung selbst schließt
+    # Die Marke verhindert, dass ein Dokument die Umrahmung selbst schließt: Sie hängt an einem geheimen Zufallsschlüssel dieses
+    # Programmstarts. Für dieselben Dokumente bleibt sie gleich, damit Ollama den schon gelesenen Prompt-Anfang wiederverwenden kann.
+    nonce = hmac.new(_KEY, json.dumps([d["text"] for d in data.get("dokumente", [])]).encode(), hashlib.sha256).hexdigest()[:12]
     parts, question = [], None
     for key, value in data.items():
         if key == "dokumente":

@@ -3,13 +3,15 @@
 Vergleicht Messwerte, Dosierungen, Einnahmehäufigkeiten, Uhrzeiten, Datumsangaben und Arzneimittelnennungen eines
 Textes mit den Quellen. Das ist ein Sicherheitsnetz, keine vollständige fachliche Prüfung:
  * Ein Wert gilt als belegt, sobald er IRGENDWO in den Quellen steht. Vertauschte
-   Zuordnungen (z. B. Morgen-/Abendwert) erkennt die Regel nicht.
+   Zuordnungen (z. B. Morgen-/Abendwert) prüft `assignment`, soweit die Quelle datierte Einträge hat.
  * Arzneimittel werden nur über die Liste und Wortendungen unten erkannt.
 """
 from __future__ import annotations
 
 import re
 from decimal import Decimal
+
+from .protocol import NOT_GIVEN
 
 DRUG_NAMES = """paracetamol ibuprofen diclofenac metamizol novalgin acetylsalicylsäure aspirin
 morphin fentanyl hydromorphon oxycodon tramadol tilidin piritramid heparin enoxaparin
@@ -51,7 +53,7 @@ TEMP_RE = re.compile(rf"\b(?:temperatur|temp\.?|fieber)\b[^\d\n]{{0,25}}({_NUM})
 TIME_RE = re.compile(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*uhr\b|\b([01]?\d|2[0-3])\s*uhr\b|\b([01]?\d|2[0-3]):([0-5]\d)\b", re.I)
 DATE_RE = re.compile(r"\b(0?[1-9]|[12]\d|3[01])\.\s?(0?[1-9]|1[0-2])\.((?:19|20)?\d{2})?(?!\d)")
 FREQ_RE = re.compile(r"\b(\d{1,2}|ein|zwei|drei|vier|fünf|sechs)\s*(?:x|×|mal)\s*(täglich|tgl\.?|am tag|pro tag|wöchentlich|pro woche|in der woche)", re.I)
-SCHEME_RE = re.compile(r"(?<![\d.\-–])(\d(?:[.,/]\d)?(?:\s?[-–]\s?\d(?:[.,/]\d)?){2,3})(?![\d.\-–])")
+SCHEME_RE = re.compile(r"(?<![\d.\-–])(\d(?:[.,/]\d)?(?:\s?[-–]\s?\d(?:[.,/]\d)?){2,3})(?![\d\-–]|\.\d)")
 _WORDS = {"ein": "1", "zwei": "2", "drei": "3", "vier": "4", "fünf": "5", "sechs": "6"}
 SENTENCE_RE = re.compile(r"[^\n.!?;]+(?:[.](?=\d)[^\n.!?;]+|[.](?=\w\.)[^\n.!?;]*)*[.!?;]?")
 
@@ -115,7 +117,6 @@ def _finding(kind: str, severity: str, where: str, source: str, why: str, fix: s
 
 def compare(text: str, sources: str) -> list[dict]:
     """Vergleicht text (Entwurf oder Ergebnis) mit den zusammengefügten Quellen."""
-    from .protocol import NOT_GIVEN
     found: list[dict] = []
     have, want = extract_values(text), extract_values(sources)
     for (unit, norm), raw in have.items():
@@ -183,6 +184,24 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[„“”\"'»«*]", "", text)).strip().casefold()
 
 
+_COMMON = set("""frau herr herrn patient patientin bewohner bewohnerin abend morgen mittag nacht nachmittag vormittag uhr datum tag tage woche monat
+frage antwort dokument dokumente quelle quellen bericht entwurf ergebnis zusammenfassung befund befunde fehler unterschied unterschiede temperatur
+wert werte zeitpunkt grund beginn ende verlauf angabe angaben information informationen name anzahl liste""".split())
+
+
+def unknown_terms(question: str, sources: str) -> list[str]:
+    """Hauptwörter einer Ja/Nein-Frage, die in keiner Quelle vorkommen (auch nicht als Teil eines Wortes)."""
+    if not re.match(r"\s*(?:wurde|wurden|war|waren|ist|sind|hat|haben|hatte|bekam|erhielt|gab|gibt|kam|musste|nimmt|nahm|litt|leidet|besteht|bestand)\b",
+                    question, re.I):
+        return []
+    known, out = _norm(sources), []
+    for m in re.finditer(r"(?<=\s)[A-ZÄÖÜ][a-zäöüß]{4,}", question):
+        stem = re.sub(r"(?:en|er|es|e|s|n)$", "", m[0].lower())
+        if m[0].lower() not in _COMMON and stem not in known:
+            out.append(m[0])
+    return list(dict.fromkeys(out))
+
+
 def same_text(a: str, b: str) -> bool:
     return _norm(a).strip(" .…") == _norm(b).strip(" .…")
 
@@ -198,4 +217,4 @@ def quote_exists(quote: str, text: str) -> bool:
     if len(parts) < 2 or any(len(p) < 3 for p in parts):
         return False
     pattern = ".{0,400}?".join(re.escape(p) for p in parts)
-    return any(re.search(pattern, _norm(block)) for block in re.split(r"\n\s*\n", text))
+    return any(re.search(pattern, _norm(block)) for block in re.split(r"\n\s*\n|\n(?=\s*\d{1,2}\.\s?\d{1,2}\.)", text))
