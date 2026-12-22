@@ -463,7 +463,7 @@ class MainWindow(QMainWindow):
             if note := self.orch.scope_note(self.run_id):
                 text += f"\n\nHinweis: {note}"
             if status == "pruefung_noetig":
-                text = "Nach drei Korrekturrunden bleiben Vorbehalte. Bitte prüfe den Bericht.\n\n" + text
+                text = "Es bleiben Vorbehalte, die sich nicht automatisch klären ließen. Bitte prüfe den Bericht.\n\n" + text
             self.tabs.setCurrentWidget(self.result)
         else:
             last = self.orch.store.one("SELECT detail FROM errors WHERE run_id=? ORDER BY id DESC LIMIT 1", (self.run_id,))

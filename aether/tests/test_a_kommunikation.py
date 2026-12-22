@@ -36,7 +36,7 @@ def test_independent_tasks_run_in_parallel(make):
 def test_loop_is_limited_to_three_corrections(make):
     def bad_editor(req, base):
         if req.kind == "umsetzung":
-            base["ergebnis"] = "Temperatur 38,3 °C"
+            base["ergebnis"] = f"Fassung {len(sim.requests)}: Temperatur 38,3 °C"
         return base
     sim = Scripted(bad_editor)
     orch = make(simulated=sim)
@@ -106,3 +106,27 @@ def test_final_checks_do_not_see_the_faulty_draft(make):
     assert [r.agent for r in late] == ["VERIFIER", "THANOS"]
     assert all("38,3" not in r.user and "39,3" in r.user for r in late)
     assert handovers(orch, rid)[-1]["next_action"] == "Benutzer prüft das Ergebnis fachlich."
+
+
+def test_unchanged_correction_stops_the_loop(make):
+    sim = Scripted(lambda r, b: b | {"ergebnis": "Temperatur 38,3 °C"} if r.kind == "umsetzung" else b)
+    orch = make(simulated=sim)
+    rid = example_run(orch)
+    assert orch.execute(rid) == "pruefung_noetig"
+    assert sum(r.kind == "umsetzung" for r in sim.requests) == 2
+    assert all(s["status"] == "fertig" for s in orch.store.steps(rid))
+    assert "38,3" in (orch.result_dir(rid) / "ergebnis.md").read_text()
+
+
+def test_finding_without_a_change_is_ignored(make):
+    line = "Gabe von Paracetamol 500 mg um 08:15 Uhr dokumentiert."
+
+    def model(r, b):
+        if r.kind == "pruefung":
+            b["befunde"] = [{"art": "logikfehler", "schwere": "hoch", "stelle": line, "quelle": "Paracetamol 500 mg", "begruendung": "x",
+                             "vorschlag": line}]
+        return b
+    orch = make(simulated=Scripted(model))
+    rid = example_run(orch)
+    assert orch.execute(rid) == "fertig"
+    assert not orch.store.step(rid, "editor.umsetzung.1")

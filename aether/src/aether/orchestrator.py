@@ -252,7 +252,7 @@ class Orchestrator:
         previous: dict | None = None
         for no in range(MAX_CORRECTIONS + 1):
             e_cp, v_cp, t_cp = (s[0] for s in self._round_steps(no))
-            for cp, agent, title in self._round_steps(no):
+            for cp, agent, title in self._round_steps(no)[:1 if previous else 3]:
                 self._plan_step(rid, cp, agent, title)
             if previous:
                 # Eigene Anweisung und ohne Entwurf: Sonst schrieb ein echtes Modell sein Ergebnis dreimal unverändert ab.
@@ -264,6 +264,13 @@ class Orchestrator:
                                 query="\n".join([previous["ergebnis"] if previous else topic if drafts else "\n".join([topic, *quotes]),
                                                  *(str(f.get(k, "")) for f in todo for k in ("stelle", "quelle", "begruendung"))]),
                                 quotes=quotes)
+
+            if previous and factcheck.same_text(result["ergebnis"], previous["ergebnis"]):
+                # Unveränderter Text: Weitere Runden drehen sich im Kreis, jetzt muss ein Mensch entscheiden.
+                self._decide_once(rid, f"Korrektur {no}", "Ergebnis unverändert, Korrekturen beendet")
+                break
+            for cp, agent, title in self._round_steps(no):
+                self._plan_step(rid, cp, agent, title)
 
             def finish_result(p, text=result["ergebnis"]):
                 rules = factcheck.compare(text, sources) if sources else []
@@ -408,7 +415,8 @@ class Orchestrator:
         Sah das Modell nur einen Auszug, ist sein „nicht angegeben“ kein Beleg: Der Befund wird gemeldet, löst aber nichts aus."""
         out = []
         for f in findings:
-            if f["stelle"].strip() == f["quelle"].strip():
+            # Kein Befund, wenn Stelle und Quelle gleich lauten oder der „Vorschlag“ die beanstandete Stelle unverändert wiederholt.
+            if factcheck.same_text(f["stelle"], f["quelle"]) or (f["stelle"].strip() and factcheck.same_text(f["stelle"], f["vorschlag"])):
                 continue
             missing = f["quelle"].strip(" .").lower() in ("", NOT_GIVEN)
             source_ok = factcheck.quote_exists(f["quelle"], sources) if sources else missing

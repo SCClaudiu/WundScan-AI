@@ -140,3 +140,9 @@ def test_cited_passage_is_preferred():
     text = FILLER + "\n\nXylophon spielt leise.\n\n" + FILLER
     [d] = context._excerpts([{"text": text}], "Bewohnerin Angebot", ["Xylophon spielt leise."], 2500)
     assert "Xylophon" in d["text"] and len(d["text"]) <= 2500
+
+
+def test_closest_source_value_is_listed_first():
+    from aether.factcheck import compare
+    found = compare("Temperatur 38,3 °C", "\n".join(f"Temperatur {v} °C" for v in "36,4 36,5 36,6 36,7 36,8 36,9 37,0 39,3".split()))
+    assert found[0]["quelle"].startswith("39,3 °C; 37,0 °C")

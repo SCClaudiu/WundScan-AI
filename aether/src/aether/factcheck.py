@@ -56,11 +56,19 @@ _WORDS = {"ein": "1", "zwei": "2", "drei": "3", "vier": "4", "fünf": "5", "sech
 SENTENCE_RE = re.compile(r"[^\n.!?;]+(?:[.](?=\d)[^\n.!?;]+|[.](?=\w\.)[^\n.!?;]*)*[.!?;]?")
 
 
-MAX_LISTED, MAX_MISSING = 6, 20      # lange Quellen: Befunde lesbar halten
+MAX_LISTED, MAX_MISSING = 6, 8      # lange Quellen: Befunde lesbar halten
 
 
 def _dec(num: str) -> Decimal:
     return Decimal(num.replace(",", "."))
+
+
+def _distance(a: str, b: str) -> float:
+    """Ähnlichste Quellenwerte zuerst nennen; Nichtzahlen (Uhrzeit, Schema) behalten die Reihenfolge der Quelle."""
+    try:
+        return abs(float(a.split("/")[0]) - float(b.split("/")[0]))
+    except ValueError:
+        return 0.0
 
 
 def extract_values(text: str) -> dict[tuple[str, str], str]:
@@ -115,7 +123,8 @@ def compare(text: str, sources: str) -> list[dict]:
             continue
         if unit == "Datum" and any(u == "Datum" and n[:6] == norm[:6] and "" in (n[6:], norm[6:]) for u, n in want):
             continue
-        alternatives = [r for (u, n), r in want.items() if u == unit and (u, n) not in have]
+        alternatives = [r for u, n, r in sorted(((u, n, r) for (u, n), r in want.items() if u == unit and (u, n) not in have),
+                                                key=lambda x: _distance(x[1], norm))]
         if len(alternatives) > MAX_LISTED:
             alternatives = [*alternatives[:MAX_LISTED], f"und {len(alternatives) - MAX_LISTED} weitere"]
         if alternatives:
@@ -172,6 +181,10 @@ def split_change_notes(text: str, sources: str) -> tuple[str, str]:
 
 def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[„“”\"'»«*]", "", text)).strip().casefold()
+
+
+def same_text(a: str, b: str) -> bool:
+    return _norm(a).strip(" .…") == _norm(b).strip(" .…")
 
 
 def quote_exists(quote: str, text: str) -> bool:

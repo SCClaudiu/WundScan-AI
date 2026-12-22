@@ -57,7 +57,8 @@ INSTRUCTIONS = {
                "Notiere Widersprüche zwischen den Dokumenten und offene Fragen.",
     "analyse_abschnitt": "Du siehst NUR EINEN ABSCHNITT eines langen Dokuments. Andere Abschnitte bearbeitet jemand anderes. Sammle aus diesem "
                          "Abschnitt alle Angaben, die für die Teilaufgabe wichtig sein können: Ereignisse, Werte, Uhrzeiten, Anordnungen, "
-                         "Arzneimittel. Jede Erkenntnis nennt Datum oder Zusammenhang und ein wörtliches Zitat (dokument = ID). Schreibe NICHT, "
+                         "Arzneimittel. Höchstens 12 Erkenntnisse: Auffälliges und Anordnungen zuerst, gleichförmige Routineeinträge weglassen. "
+                         "Jede Erkenntnis nennt Datum oder Zusammenhang und ein wörtliches Zitat (dokument = ID). Schreibe NICHT, "
                          "dass etwas fehlt, nicht angegeben oder nicht dokumentiert ist: Das kannst du nicht wissen. Findest du nichts "
                          "Passendes, bleiben die Listen leer. widersprueche: nur solche innerhalb dieses Abschnitts.",
     "pruefung_entwurf": "Prüfe unabhängig: 1. Vergleiche jedes Dokument mit rolle=\"entwurf\" Angabe für Angabe mit den Quellen. "
@@ -74,10 +75,13 @@ INSTRUCTIONS = {
                  "Beschreibe die Korrekturen nur im Feld aenderungen.",
     "pruefung_ergebnis": "Prüfe das Ergebnis des EDITORS unabhängig gegen Auftrag und Quellen. Für jeden Fehler ein Befund: stelle = "
                          f"wörtliches Zitat aus dem Ergebnis, quelle = wörtliches Zitat aus der Quelle oder „{NOT_GIVEN}“. "
+                         "Vergleiche vor jedem Befund stelle und quelle noch einmal: Stimmen Datum, Wert und Aussage überein, ist es kein Befund. "
+                         "Eine Zusammenfassung darf Routineangaben weglassen. "
                          "Bei Programmcode: Logikfehler und Risiken melden. Ohne Fehler: leere Liste.",
     "abschluss": "Führe als Auditor die Abschlussprüfung durch: Erfüllt das Ergebnis Auftrag und Prüfkriterien, sind alle Angaben belegt, "
                  "sind die gemeldeten Befunde behoben? freigabe=true nur, wenn keine wesentlichen Mängel bestehen; sonst unter maengel "
-                 "nur Mängel nennen, die im Ergebnis JETZT noch vorhanden sind, keine bereits behobenen. abschlussbericht: kurze, verständliche Zusammenfassung für den Benutzer.",
+                 "nur Mängel nennen, die im Ergebnis JETZT noch vorhanden sind, keine bereits behobenen. Eine Zusammenfassung darf Routineangaben weglassen; Unvollständigkeit ist nur ein Mangel, wenn der "
+                 "Auftrag die Angabe verlangt oder eine Anordnung, ein Arzneimittel oder ein besonderes Ereignis fehlt. abschlussbericht: kurze, verständliche Zusammenfassung für den Benutzer.",
     "antwort": "Beantworte die FRAGE DES BENUTZERS zum abgeschlossenen Auftrag, kurz und verständlich, im Feld antwort. Stütze dich nur auf "
                "Dokumente, Ergebnis und Befunde. Belege jede Sachangabe unter belege (dokument = ID, zitat = wörtlich). Kennzeichne "
                "Angaben, die nur im Entwurf stehen. Geben die Dokumente die Antwort nicht her, schreibe "
