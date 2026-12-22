@@ -29,7 +29,7 @@ Fall jeweils: `beispiele/quelle.txt` gegen `beispiele/entwurf.txt`, `num_ctx = 8
 | 4 | qwen3.5:9b | Planung, Analyse und Prüfung aus Lauf 3, ab EDITOR mit verbesserter Anweisung | ✅ sofort freigegeben, Ergebnis korrekt |
 | 5 | qwen3.5:9b | ab dem fehlerhaften EDITOR-Ergebnis aus Lauf 3, eigene Korrekturanweisung; von Hand abgebrochen | 🔴 Änderungsabschnitt mit alten Werten blieb auch nach zwei Korrekturen |
 | 6 | qwen3.5:9b | gleicher Ausgangspunkt, dazu regelbasiertes Abtrennen des Abschnitts | ✅ nach einer Korrektur freigegeben, Ergebnis korrekt |
-| 7 | qwen3.5:9b | endgültiger Code, vollständiger Durchlauf (`pytest -m ollama`) | LAUF7 |
+| 7 | qwen3.5:9b | endgültiger Code, vollständiger Durchlauf (`pytest -m ollama`) | ✅ 6 Aufrufe, knapp 10 Minuten auf 4 CPU-Kernen, ohne Korrekturrunde freigegeben |
 
 **Test D mit echtem Modell (Lauf 2):** Netzwerkverbindungen von AETHER, Ollama und dem Modellprozess wurden 1575-mal abgefragt
 (alle 0,5 s): keine externe Verbindung. `PRIVAT-TEST-4711` stand in keinem der gesehenen Status-Exporte. Eine sehr kurze
