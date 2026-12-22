@@ -31,19 +31,19 @@ class SimulatedProvider:
             return {"summary": "[SIMULIERT] Auftrag in Teilaufgaben zerlegt.", "art": "dokumentpruefung" if docs else "analyse",
                     "teilaufgaben": [{"titel": f"Analyse {i}", "auftrag": "Inhalte erfassen", "dokumente": [i]} for i in ids]
                     or [{"titel": "Analyse", "auftrag": "Auftrag analysieren", "dokumente": []}],
-                    "pruefkriterien": ["Alle Angaben sind belegt"], "offene_fragen": [], "next_action": "Analyse starten"}
+                    "pruefkriterien": ["Alle Angaben sind belegt"], "offene_fragen": []}
         if request.kind == "analyse":
             facts = []
             for did, _, text in docs:
                 line = next((ln for ln in text.splitlines() if ln.strip()), "")
                 facts.append({"aussage": "[SIMULIERT] Erste Zeile", "dokument": did, "zitat": line})
             return {"summary": "[SIMULIERT] Dokumente erfasst.", "erkenntnisse": facts, "widersprueche": [],
-                    "offene_fragen": [], "loesungsansatz": "Abgleich", "next_action": "Prüfung"}
+                    "offene_fragen": [], "loesungsansatz": "Abgleich"}
         if request.kind == "pruefung":
             return {"summary": "[SIMULIERT] Keine Modellprüfung; nur der Regelabgleich ist echt.", "befunde": [],
-                    "nicht_angegeben": [NOT_GIVEN], "next_action": "Umsetzung"}
+                    "nicht_angegeben": [NOT_GIVEN]}
         if request.kind == "umsetzung":
             return {"summary": "[SIMULIERT] Quelltext übernommen.", "ergebnis": "\n\n".join(d[2] for d in sources) or "[SIMULIERT] Kein Dokument.",
-                    "aenderungen": [], "offene_punkte": [], "next_action": "Abschlussprüfung"}
+                    "aenderungen": [], "offene_punkte": []}
         return {"summary": "[SIMULIERT] Abschlussprüfung.", "freigabe": True, "maengel": [],
-                "abschlussbericht": "[SIMULIERT] Testlauf beendet.", "next_action": "Übergabe an Benutzer"}
+                "abschlussbericht": "[SIMULIERT] Testlauf beendet."}

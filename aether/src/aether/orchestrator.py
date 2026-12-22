@@ -26,6 +26,10 @@ MAX_CORRECTIONS = 3
 MAX_ATTEMPTS = 2
 MAX_SUBTASKS = 4
 FINAL = ("fertig", "pruefung_noetig")
+# Vom Orchestrator gesetzt, nicht vom Modell: Ein echtes Modell erfand hier „wurde weitergeleitet“.
+NEXT_ACTION = {"ANALYST": "ANALYST bearbeitet die Teilaufgaben.", "VERIFIER": "VERIFIER prüft dieses Ergebnis.",
+               "EDITOR": "EDITOR setzt um und korrigiert Befunde.", "THANOS": "THANOS führt die Abschlussprüfung durch.",
+               "Benutzer": "Benutzer prüft das Ergebnis fachlich."}
 
 
 class RunBusy(RuntimeError):
@@ -120,6 +124,8 @@ class Orchestrator:
         labels = {d["label"]: d for d in docs}
         sources = "\n".join(d["text"] for d in docs if d["role"] == "quelle")
         drafts = [d for d in docs if d["role"] == "entwurf"]
+        # Endprüfungen sehen den fehlerhaften Entwurf nicht, sonst verwechseln Modelle ihn mit dem Ergebnis.
+        reference = [d for d in docs if d["role"] == "quelle"] or docs
         base = {"auftrag": run["request"]}
 
         plan = self._step(rid, "thanos.plan", "THANOS", "Auftrag planen", "plan", "plan", base | {"dokumente": docs}, docs,
@@ -169,17 +175,20 @@ class Orchestrator:
                 p["befunde"] = rules + self._check_findings(p["befunde"], text, sources)
                 return p
             verdict = self._step(rid, v_cp, "VERIFIER", "Ergebnis prüfen", "pruefung", "pruefung_ergebnis",
-                                 base | {"dokumente": docs, "ergebnis": result["ergebnis"]}, docs, "THANOS", finish=finish_result)
+                                 base | {"dokumente": reference, "ergebnis": result["ergebnis"]}, docs, "THANOS", finish=finish_result)
             open_findings = [f for f in verdict["befunde"] if f["schwere"] == "hoch" and f["beleg_geprueft"]]
 
             def finish_audit(p, blocking=open_findings):
                 p["modell_freigabe"] = p["freigabe"]
                 p["freigabe"] = p["freigabe"] and not blocking     # Regelbefunde kann kein Modell überstimmen
                 p["offene_befunde"] = len(blocking)
+                if p["freigabe"]:
+                    p["maengel"] = []
                 return p
             audit = self._step(rid, t_cp, "THANOS", "Abschlussprüfung (Auditor)", "abschluss", "abschluss",
-                               base | {"dokumente": docs, "pruefkriterien": plan["pruefkriterien"], "ergebnis": result["ergebnis"],
-                                       "befunde": open_findings}, docs, "EDITOR", finish=finish_audit)
+                               base | {"dokumente": reference, "pruefkriterien": plan["pruefkriterien"], "ergebnis": result["ergebnis"],
+                                       "befunde": open_findings}, docs,
+                               lambda p, last=no == MAX_CORRECTIONS: "Benutzer" if p["freigabe"] or last else "EDITOR", finish=finish_audit)
             if audit["freigabe"]:
                 self._decide_once(rid, f"Abschluss Runde {no}", "Freigabe")
                 self._write_results(rid)
@@ -207,7 +216,7 @@ class Orchestrator:
 
     # --- Einzelschritt -----------------------------------------------------
     def _step(self, rid: str, cp: str, agent: str, title: str, kind: str, instruction: str, data: dict, docs: list[dict],
-              recipient: str, finish: Callable[[dict], dict]) -> dict:
+              recipient: str | Callable[[dict], str], finish: Callable[[dict], dict]) -> dict:
         if (saved := self.store.payload(rid, cp)) is not None:
             self._emit(rid, "uebersprungen", agent, cp)
             return saved
@@ -235,9 +244,10 @@ class Orchestrator:
                 except (json.JSONDecodeError, ProtocolError) as exc:
                     detail = str(exc) if isinstance(exc, ProtocolError) else "Antwort ist kein gültiges JSON."
                     raise ProviderError("antwort_ungueltig", detail, True) from None
+                to = recipient(payload) if callable(recipient) else recipient
                 handover = Handover(run["task_id"], rid, agent, "fertig", payload["summary"], self._evidence(kind, payload),
-                                    self._blockers(kind, payload), payload["next_action"], cp)
-                self.store.finish_step(handover, payload, recipient)
+                                    self._blockers(kind, payload), NEXT_ACTION[to], cp)
+                self.store.finish_step(handover, payload, to)
                 self._changed(rid, agent, cp)
                 return payload
             except Cancelled:

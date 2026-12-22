@@ -44,6 +44,10 @@ def test_equivalent_spelling_is_no_error(text):
     ("Paracetamolgabe erfolgt", "Paracetamol gegeben", 0),
     ("Im April geplant", "nichts", 0),
     ("Temperatur 38,3", "Temperatur 39,3", 1),
+    ("maximal 4 x täglich", "maximal 3 x täglich", 1),
+    ("dreimal täglich", "3x tgl.", 0),
+    ("Schema 1-1-1", "Schema 1-0-1", 1),
+    ("Schema 1 – 0 – 1", "Schema 1-0-1", 0),
 ])
 def test_rules(draft, source, count):
     assert len(high(draft, source)) == count

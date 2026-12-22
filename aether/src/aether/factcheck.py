@@ -1,6 +1,6 @@
 """Regelbasierter Faktenabgleich – unabhängig vom Sprachmodell.
 
-Vergleicht Messwerte, Dosierungen, Uhrzeiten, Datumsangaben und Arzneimittelnennungen eines
+Vergleicht Messwerte, Dosierungen, Einnahmehäufigkeiten, Uhrzeiten, Datumsangaben und Arzneimittelnennungen eines
 Textes mit den Quellen. Das ist ein Sicherheitsnetz, keine vollständige fachliche Prüfung:
  * Ein Wert gilt als belegt, sobald er IRGENDWO in den Quellen steht. Vertauschte
    Zuordnungen (z. B. Morgen-/Abendwert) erkennt die Regel nicht.
@@ -50,6 +50,9 @@ VALUE_RE = re.compile(rf"(?<![\d.,/])({_NUM}(?:/{_NUM})?)\s*(°\s*C|{_UNIT})(?![
 TEMP_RE = re.compile(rf"\b(?:temperatur|temp\.?|fieber)\b[^\d\n]{{0,25}}({_NUM})(?![\d.,]*\s*(?:°|grad|uhr|mg|ml|:\d|%))", re.I)
 TIME_RE = re.compile(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*uhr\b|\b([01]?\d|2[0-3])\s*uhr\b|\b([01]?\d|2[0-3]):([0-5]\d)\b", re.I)
 DATE_RE = re.compile(r"\b(0?[1-9]|[12]\d|3[01])\.\s?(0?[1-9]|1[0-2])\.((?:19|20)?\d{2})?(?!\d)")
+FREQ_RE = re.compile(r"\b(\d{1,2}|ein|zwei|drei|vier|fünf|sechs)\s*(?:x|×|mal)\s*(täglich|tgl\.?|am tag|pro tag|wöchentlich|pro woche|in der woche)", re.I)
+SCHEME_RE = re.compile(r"(?<![\d.\-–])(\d(?:[.,/]\d)?(?:\s?[-–]\s?\d(?:[.,/]\d)?){2,3})(?![\d.\-–])")
+_WORDS = {"ein": "1", "zwei": "2", "drei": "3", "vier": "4", "fünf": "5", "sechs": "6"}
 SENTENCE_RE = re.compile(r"[^\n.!?;]+(?:[.](?=\d)[^\n.!?;]+|[.](?=\w\.)[^\n.!?;]*)*[.!?;]?")
 
 
@@ -73,6 +76,11 @@ def extract_values(text: str) -> dict[tuple[str, str], str]:
     for m in DATE_RE.finditer(text):
         year = (m[3] or "")[-2:]
         out.setdefault(("Datum", f"{int(m[1]):02d}.{int(m[2]):02d}.{year}"), m[0])
+    for m in FREQ_RE.finditer(text):
+        period = "Woche" if "woch" in m[2].lower() or "wöch" in m[2].lower() else "Tag"
+        out.setdefault((f"Häufigkeit je {period}", _WORDS.get(m[1].lower(), m[1].lstrip("0"))), m[0])
+    for m in SCHEME_RE.finditer(text):
+        out.setdefault(("Einnahmeschema", re.sub(r"\s", "", m[1]).replace("–", "-").replace(",", ".")), m[0])
     return out
 
 

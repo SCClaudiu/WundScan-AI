@@ -16,7 +16,8 @@ Verbindliche Regeln:
 - Zitate sind wörtliche, kurze Ausschnitte aus dem Dokument, ohne Änderung.
 - Zahlen, Einheiten, Uhrzeiten, Arzneimittel und Dosierungen exakt übernehmen.
 - Dokumente mit rolle="quelle" sind maßgeblich, rolle="entwurf" ist zu prüfen und nicht maßgeblich.
-- summary: ein bis drei Sätze. next_action: der nächste sinnvolle Schritt in einem Satz."""
+- Du kannst nichts versenden, weiterleiten, speichern oder freischalten. Behaupte niemals, so etwas getan zu haben.
+- summary: ein bis drei Sätze."""
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,7 @@ AGENT_DEFS = {a.id: a for a in (
 )}
 
 INSTRUCTIONS = {
-    "plan": "Verstehe den Auftrag und zerlege ihn in 1 bis 3 voneinander unabhängige Analyse-Teilaufgaben für ANALYST. Nenne je "
+    "plan": "Verstehe den Auftrag und zerlege ihn in möglichst wenige, höchstens 3 voneinander unabhängige Analyse-Teilaufgaben für ANALYST. Für wenige kurze Dokumente genügt eine einzige. Nenne je "
             "Teilaufgabe die IDs der benötigten Dokumente. Prüfung und Umsetzung sind bereits fest eingeplant und keine Teilaufgaben. "
             "Lege überprüfbare Prüfkriterien fest.",
     "analyse": "Bearbeite deine Teilaufgabe. Gib die wichtigsten Erkenntnisse mit Beleg an (dokument = ID, zitat = wörtlich). "
@@ -58,15 +59,15 @@ INSTRUCTIONS = {
                         "2. Prüfe die Analysen auf unbelegte Aussagen. Für jeden Fehler ein Befund: stelle = wörtliches Zitat der "
                         f"fehlerhaften Stelle, quelle = wörtliches Zitat aus der Quelle oder „{NOT_GIVEN}“. Schwere „hoch“ bei falschen "
                         "Messwerten, Arzneimitteln, Dosierungen oder Anordnungen. Ohne Fehler: leere Liste.",
-    "umsetzung": "Erstelle das Endprodukt zum Auftrag im Feld ergebnis: vollständig, als Markdown oder Code, ohne Prüfkommentare und "
-                 "ohne die korrigierten Falschangaben zu erwähnen. Übernimm nur Angaben, die in den Quellen belegt sind. Behebe alle "
+    "umsetzung": "Erstelle das Endprodukt zum Auftrag im Feld ergebnis: vollständig, als Markdown oder Code, ohne Prüfkommentare, "
+                 "Quellenhinweise oder Anmerkungen zur Korrektur. Übernimm nur Angaben, die in den Quellen belegt sind. Behebe alle "
                  "Befunde und dokumentiere jede Korrektur unter aenderungen (vorher, nachher, grund).",
     "pruefung_ergebnis": "Prüfe das Ergebnis des EDITORS unabhängig gegen Auftrag und Quellen. Für jeden Fehler ein Befund: stelle = "
                          f"wörtliches Zitat aus dem Ergebnis, quelle = wörtliches Zitat aus der Quelle oder „{NOT_GIVEN}“. "
                          "Bei Programmcode: Logikfehler und Risiken melden. Ohne Fehler: leere Liste.",
     "abschluss": "Führe als Auditor die Abschlussprüfung durch: Erfüllt das Ergebnis Auftrag und Prüfkriterien, sind alle Angaben belegt, "
-                 "sind die gemeldeten Befunde behoben? freigabe=true nur, wenn keine wesentlichen Mängel bestehen; sonst jeden Mangel "
-                 "konkret nennen. abschlussbericht: kurze, verständliche Zusammenfassung für den Benutzer.",
+                 "sind die gemeldeten Befunde behoben? freigabe=true nur, wenn keine wesentlichen Mängel bestehen; sonst unter maengel "
+                 "nur Mängel nennen, die im Ergebnis JETZT noch vorhanden sind, keine bereits behobenen. abschlussbericht: kurze, verständliche Zusammenfassung für den Benutzer.",
 }
 
 

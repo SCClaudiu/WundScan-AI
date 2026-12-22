@@ -25,12 +25,14 @@ def data_dir() -> Path:
 
 
 # Preise laut Anthropic-Modelltabelle, Stand 2026-12-10. Haiku 5.5 ist bis 100K Tokens
-# günstiger; hinterlegt ist bewusst der höhere Satz. OpenAI-Preise waren beim Erstellen
-# nicht widerspruchsfrei prüfbar und müssen in aether.toml eingetragen werden.
+# günstiger; hinterlegt ist bewusst der höhere Satz. OpenAI laut offizieller Modellseiten
+# (über Websuche, Dezember 2026, Standardtarif bis 272K Eingabe-Tokens). Vor Nutzung prüfen.
 DEFAULT_PRICES: dict[str, tuple[float, float]] = {
     "anthropic:claude-opus-5-6": (4.0, 20.0),
     "anthropic:claude-sonnet-5-6": (2.0, 10.0),
     "anthropic:claude-haiku-5-5": (0.5, 2.5),
+    "openai:gpt-6-sol": (2.0, 10.0),
+    "openai:gpt-6-luna": (0.1, 0.5),
 }
 
 

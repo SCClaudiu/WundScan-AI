@@ -71,16 +71,16 @@ SCHEMAS: dict[str, dict] = {
         summary=S,
         art=_enum("dokumentpruefung", "analyse", "dokument_erstellen", "code_erstellen"),
         teilaufgaben=_arr(_obj(titel=S, auftrag=S, dokumente=_arr(S))),
-        pruefkriterien=_arr(S), offene_fragen=_arr(S), next_action=S),
+        pruefkriterien=_arr(S), offene_fragen=_arr(S)),
     "analyse": _obj(
         summary=S,
         erkenntnisse=_arr(_obj(aussage=S, dokument=S, zitat=S)),
-        widersprueche=_arr(S), offene_fragen=_arr(S), loesungsansatz=S, next_action=S),
-    "pruefung": _obj(summary=S, befunde=_arr(FINDING), nicht_angegeben=_arr(S), next_action=S),
+        widersprueche=_arr(S), offene_fragen=_arr(S), loesungsansatz=S),
+    "pruefung": _obj(summary=S, befunde=_arr(FINDING), nicht_angegeben=_arr(S)),
     "umsetzung": _obj(
         summary=S, ergebnis=S, aenderungen=_arr(_obj(vorher=S, nachher=S, grund=S)),
-        offene_punkte=_arr(S), next_action=S),
-    "abschluss": _obj(summary=S, freigabe=B, maengel=_arr(S), abschlussbericht=S, next_action=S),
+        offene_punkte=_arr(S)),
+    "abschluss": _obj(summary=S, freigabe=B, maengel=_arr(S), abschlussbericht=S),
 }
 
 

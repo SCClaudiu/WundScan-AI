@@ -93,3 +93,14 @@ def test_invalid_answer_is_retried_then_reported(make):
 def test_run_without_documents(make):
     orch = make()
     assert orch.execute(orch.create("Schreibe eine Checkliste")) == "fertig"
+
+
+def test_final_checks_do_not_see_the_faulty_draft(make):
+    sim = Scripted()
+    orch = make(simulated=sim)
+    rid = example_run(orch)
+    orch.execute(rid)
+    late = sim.requests[-2:]
+    assert [r.agent for r in late] == ["VERIFIER", "THANOS"]
+    assert all("38,3" not in r.user and "39,3" in r.user for r in late)
+    assert handovers(orch, rid)[-1]["next_action"] == "Benutzer prüft das Ergebnis fachlich."

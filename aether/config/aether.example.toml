@@ -23,7 +23,7 @@ EDITOR = "auto"
 # Nur HYBRID/CLOUD. In HYBRID läuft jeder hier nicht genannte Agent lokal.
 [cloud_modelle]
 # VERIFIER = "anthropic:claude-opus-5-6"
-# EDITOR = "openai:gpt-6.2-sol"
+# EDITOR = "openai:gpt-6-sol"
 
 [cloud]
 max_kosten_usd_pro_lauf = 1.0
@@ -36,3 +36,5 @@ max_output_tokens = 16000
 "anthropic:claude-opus-5-6" = [4.0, 20.0]
 "anthropic:claude-sonnet-5-6" = [2.0, 10.0]
 "anthropic:claude-haiku-5-5" = [0.5, 2.5]
+"openai:gpt-6-sol" = [2.0, 10.0]
+"openai:gpt-6-luna" = [0.1, 0.5]
