@@ -331,14 +331,14 @@ class Orchestrator:
 
             def finish_audit(p, blocking=open_findings, text=result["ergebnis"]):
                 objections, modell_ja = p["maengel"], p["freigabe"]
-                solid = [m["mangel"] for m in objections if self._founded(m, text, sources, bool(drafts))]
-                p["hinweise"] = [m["mangel"] for m in objections if m["mangel"] not in solid]
-                p["maengel"] = solid
                 # Stellt das Ergebnis einen Quellenwiderspruch richtig dar (sonst gäbe es einen Regelbefund), ist er kein Mangel des Ergebnisses.
                 # Der Benutzer bekommt ihn ohnehin zur Klärung vorgelegt.
-                known = [assignment.about_conflict(" ".join(m.values()), open_conflicts) for m in objections]
-                if objections and all(known) and not blocking:
-                    p["freigabe"], p["quellenwiderspruch"], solid = True, True, []
+                own = [m for m in objections if not assignment.about_conflict(" ".join(m.values()), open_conflicts)]
+                solid = [m["mangel"] for m in own if self._founded(m, text, sources, bool(drafts))]
+                p["hinweise"] = [m["mangel"] for m in own if m["mangel"] not in solid]
+                p["maengel"] = solid
+                if objections and not own and not blocking:
+                    p["freigabe"], p["quellenwiderspruch"] = True, True
                 p["modell_freigabe"] = modell_ja
                 p["freigabe"] = p["freigabe"] and not blocking     # Regelbefunde kann kein Modell überstimmen
                 p["offene_befunde"] = len(blocking)
@@ -348,7 +348,7 @@ class Orchestrator:
                 # um lückenhafte Datumslisten „ergänzen“. Solche Einwände gehen an den Benutzer, nicht an EDITOR.
                 p["nur_hinweise"] = not p["freigabe"] and not blocking and (p["auszug"] or not solid)
                 if not p["freigabe"] and not blocking and not solid:
-                    raise Improve("Kein genannter Mangel ist belegt: " + " | ".join(h[:200] for h in p["hinweise"][:3]) + " – Vergleiche die Stellen noch "
+                    raise Improve("Kein genannter Mangel ist belegt: " + " | ".join(h[:200] for h in p["hinweise"][:3]) + " – Beurteile nur das ERGEBNIS, nicht die Quellen. Vergleiche die Stellen noch "
                                   "einmal mit der Quelle. Nenne nur Mängel mit wörtlicher stelle und quelle. Gibt es keinen, setze freigabe=true.", p)
                 return p
             audit = self._step(rid, t_cp, "THANOS", "Abschlussprüfung (Auditor)", "abschluss", "abschluss",

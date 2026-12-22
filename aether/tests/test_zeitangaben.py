@@ -166,3 +166,20 @@ def test_other_objections_are_not_excused_by_a_conflict():
 def test_daily_maximum_is_not_a_conflicting_dose():
     assert conflicts([("D1", "Paracetamol 500 mg bei Schmerzen"), ("D2", "Paracetamol maximal 3 g am Tag")]) == []
     assert len(conflicts([("D1", "Paracetamol 500 mg bei Schmerzen"), ("D2", "Paracetamol 1000 mg, maximal 3 g am Tag")])) == 1
+
+
+def test_criticism_of_the_sources_is_sorted_out_step_by_step(make, tmp_path):
+    from conftest import Scripted
+    tries = []
+
+    def model(r, b):
+        if r.kind != "abschluss":
+            return b
+        tries.append(r.user)
+        known = {"mangel": "Ramipril-Dosierung unstimmig", "stelle": "Ramipril 5 mg 1-0-0", "quelle": "Ramipril 5 mg 1-0-1."}
+        other = {"mangel": "Im Arztbrief fehlt die Allergie", "stelle": "nicht angegeben", "quelle": "nicht angegeben"}
+        return b | {"freigabe": False, "maengel": [known, other] if len(tries) == 1 else [known]}
+    orch = make(simulated=Scripted(model))
+    rid = conflict_run(orch, tmp_path)
+    assert orch.execute(rid) == "fertig"
+    assert len(tries) == 2 and "Im Arztbrief fehlt" in tries[1].split("ZURÜCKGEWIESEN")[1] and "Ramipril" not in tries[1].split("ZURÜCKGEWIESEN")[1]
