@@ -16,7 +16,7 @@ from .base import Cancelled, Completion, ProviderError, Request, estimate_tokens
 PREFERRED = ("qwen3.5:9b", "qwen3:14b", "qwen3:8b", "gemma3:12b", "qwen3:4b")
 EMBEDDING_HINT = "embed"
 OUTPUT_RESERVE = 4096
-MIN_FREE_GB = 3.0
+MIN_FREE_GB = 4.0
 
 
 def loopback(url: str) -> tuple[str, int]:

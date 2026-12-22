@@ -49,6 +49,9 @@ Benutzer ──► GUI / Kommandozeile
 - **Löschen** entfernt zuerst die Dateien, dann alle Datenbankzeilen in einer Transaktion, mit `secure_delete` und geleertem WAL.
 - **Agenten haben keine Werkzeuge.** Sie können nichts ausführen, löschen oder versenden. Anweisungen in Dokumenten können
   höchstens Text verfälschen. EDITOR-Code wird nur gespeichert, nie gestartet.
+- **Speicherschutz.** Vor jedem lokalen Aufruf wird der freie Arbeitsspeicher geprüft. Unter 4 GB wird das Modell entladen und neu geladen,
+  weil Ollamas Zwischenspeicher sonst mit jeder Anfrage wächst.
+- **Stillstand.** Ändert EDITOR nichts mehr, endet die Schleife mit „Prüfung nötig“ statt weitere Runden zu rechnen.
 - **Ein Auftrag gleichzeitig** je Datenordner (Dateisperre).
 
 ## Grenzen des Regelabgleichs
