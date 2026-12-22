@@ -44,6 +44,8 @@ def _execute(orch: Orchestrator, run_id: str) -> int:
         if status not in FINAL and status != "gestoppt":
             print(f"Ursache ({e['checkpoint']}): {e['detail']}")
     if status in FINAL:
+        for note in orch.conflict_notes(run_id):
+            print(f"⚠ Bitte fachlich klären: {note}")
         if note := orch.scope_note(run_id):
             print(f"Hinweis: {note}")
         print(f"Ergebnis: {orch.result_dir(run_id)}")

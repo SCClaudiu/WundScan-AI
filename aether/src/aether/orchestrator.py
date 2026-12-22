@@ -521,6 +521,11 @@ class Orchestrator:
                 rounds.append((not audit["freigabe"], audit["offene_befunde"], -no))
         return -min(rounds)[2] if rounds else None
 
+    def conflict_notes(self, rid: str) -> list[str]:
+        """Widersprüche zwischen den Quellen, die der Benutzer fachlich klären muss."""
+        check = self.store.payload(rid, "verifier.pruefung")
+        return [f["begruendung"] for f in check["befunde"] if "seiten" in f] if check else []
+
     def scope_note(self, rid: str) -> str:
         """Leer, wenn alle Agenten den vollständigen Text gesehen haben."""
         payloads = [json.loads(s["payload"]) for s in self.store.steps(rid)

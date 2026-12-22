@@ -2,17 +2,20 @@
 from __future__ import annotations
 
 import json
+import shutil
 import threading
+import time
+from datetime import datetime
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QKeySequence, QShortcut
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QShortcut, QTextDocument
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
                                QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from ..agents import AGENT_DEFS
 from ..config import AGENTS, MODES, Config
-from ..documents import SUFFIXES, DocumentError
+from ..documents import SUFFIXES, DocumentError, guess_role
 from ..orchestrator import FINAL, Orchestrator, RunBusy, StepFailed
 from ..providers import ProviderError, Router
 from ..resources import measure
@@ -36,6 +39,53 @@ QTabWidget::pane { border: none; } QProgressBar { background: #111c33; border: 1
 QProgressBar::chunk { background: #6d4fd8; border-radius: 5px; }
 QLabel#test { background: #b45309; color: white; font-weight: 700; padding: 6px; }
 """
+
+
+def local_time(stamp: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(stamp).astimezone()
+    except (TypeError, ValueError):
+        return None
+
+
+def clock(seconds: float) -> str:
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d} min"
+
+
+class SafeView(QTextBrowser):
+    """Zeigt Markdown formatiert an. Modellausgaben können darin weder HTML einbetten noch Bilder oder Links laden."""
+
+    def __init__(self):
+        super().__init__()
+        self.setOpenLinks(False)
+        self._shown: str | None = None
+
+    def loadResource(self, kind, url):
+        return None
+
+    def show_markdown(self, text: str) -> None:
+        if text != self._shown:
+            self._shown = text
+            self.document().setMarkdown(text, QTextDocument.MarkdownFeatures(QTextDocument.MarkdownDialectGitHub | QTextDocument.MarkdownNoHTML))
+
+
+class DocTable(QTableWidget):
+    """Dokumentliste, auf die Dateien gezogen werden können."""
+    dropped = Signal(list)
+
+    def __init__(self):
+        super().__init__(0, 3)
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, event) -> None:
+        if any(u.isLocalFile() for u in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, event) -> None:
+        event.acceptProposedAction()
+        self.dropped.emit([u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()])
 
 
 class Bridge(QObject):
@@ -88,6 +138,9 @@ class AgentCard(QFrame):
         self.model.setStyleSheet("color:#94a3b8")
         self.body = QTextBrowser()
         self._text = None
+        self._since: float | None = None
+        self._tokens = 0
+        self._model = ""
         head = QHBoxLayout()
         head.addWidget(self.name, 1)
         head.addWidget(self.state)
@@ -103,7 +156,12 @@ class AgentCard(QFrame):
                       "fertig" if states and set(states) == {"fertig"} else "ausstehend")
         label, color = STATE[status]
         self.state.setText(f"<b style='color:{color}'>● {label}</b><br><span style='color:#94a3b8'>{states.count('fertig')}/{len(states)} Schritte</span>")
-        self.model.setText(next((f"Modell: {s['model']}" for s in reversed(steps) if s["model"]), "Modell: –"))
+        self._model = next((s["model"] for s in reversed(steps) if s["model"]), "")
+        if status != "laeuft":
+            self._since, self._tokens = None, 0
+        elif self._since is None:
+            self._since = time.monotonic()
+        self.tick()
         lines = []
         for s in reversed(steps):
             if s["status"] == "laeuft":
@@ -118,7 +176,15 @@ class AgentCard(QFrame):
             self.body.setPlainText(text)
 
     def progress(self, tokens: int) -> None:
-        self.model.setText(f"Antwort entsteht: {tokens} Textteile empfangen")
+        self._tokens = tokens
+        self.tick()
+
+    def tick(self) -> None:
+        """Zeigt, dass gearbeitet wird: Erst liest das Modell (noch keine Ausgabe), dann schreibt es."""
+        text = f"Modell: {self._model or '–'}"
+        if self._since is not None:
+            text += f" · {'schreibt, ' + str(self._tokens) + ' Textteile' if self._tokens else 'liest'} · {clock(time.monotonic() - self._since)}"
+        self.model.setText(text)
 
 
 class CloudDialog(QDialog):
@@ -185,7 +251,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.config, self._simulated = config, simulated
         self.setWindowTitle("AETHER")
-        self.resize(1440, 900)
+        area = QApplication.primaryScreen().availableGeometry()
+        self.resize(min(1440, area.width()), min(900, area.height()))
         self.bridge = Bridge()
         self.bridge.event.connect(self._on_event)
         self.bridge.ask.connect(self._on_ask)
@@ -203,6 +270,8 @@ class MainWindow(QMainWindow):
             self._say("THANOS", f"{len(open_runs)} Auftrag/Aufträge nicht abgeschlossen. Projekt wählen und „Fortsetzen“ drücken.")
         self.timer = QTimer(self, interval=5000, timeout=self._measure)
         self.timer.start()
+        self.ticker = QTimer(self, interval=1000, timeout=lambda: [c.tick() for c in self.cards.values()])
+        self.ticker.start()
         self._measure()
 
     # --- Aufbau ---
@@ -231,8 +300,10 @@ class MainWindow(QMainWindow):
             bar.addWidget(w)
 
         self.chat = QTextBrowser()
-        self.docs = QTableWidget(0, 3)
-        self.docs.setHorizontalHeaderLabels(["Dokument", "Rolle", "Cloud"])
+        self.docs = DocTable()
+        self.docs.dropped.connect(self._drop_docs)
+        self.docs.itemChanged.connect(self._doc_checked)
+        self.docs.setHorizontalHeaderLabels(["Verwenden / Dokument", "Rolle", "Cloud"])
         self.docs.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.docs.verticalHeader().hide()
         self.docs.setMaximumHeight(170)
@@ -268,15 +339,34 @@ class MainWindow(QMainWindow):
         self.tasks.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.tasks.verticalHeader().hide()
         self.tasks.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.comm, self.result, self.report = QTextBrowser(), QTextBrowser(), QTextBrowser()
+        self.comm, self.result, self.report = QTextBrowser(), SafeView(), SafeView()
+        self.copy_btn = QPushButton("Text kopieren", clicked=self._copy_result)
+        self.save_btn = QPushButton("Speichern unter …", clicked=self._save_result)
+        self.folder_btn = QPushButton("Ordner öffnen", clicked=self._open_folder)
+        self.verdict = QLabel(wordWrap=True)
+        self.result_page = QWidget()
+        page = QVBoxLayout(self.result_page)
+        page.setContentsMargins(0, 0, 0, 0)
+        tools = QHBoxLayout()
+        tools.addWidget(self.verdict, 1)
+        for b in (self.copy_btn, self.save_btn, self.folder_btn):
+            tools.addWidget(b)
+        page.addLayout(tools)
+        page.addWidget(self.result, 1)
         self.tabs = QTabWidget()
-        for w, name in ((grid_w, "Agenten"), (self.tasks, "Aufgaben"), (self.comm, "Kommunikation"), (self.result, "Ergebnis"),
+        for w, name in ((grid_w, "Agenten"), (self.tasks, "Aufgaben"), (self.comm, "Kommunikation"), (self.result_page, "Ergebnis"),
                         (self.report, "Prüfbericht")):
             self.tabs.addTab(w, name)
         self.progress = QProgressBar()
         right = QWidget()
         rlay = QVBoxLayout(right)
         rlay.setContentsMargins(0, 0, 0, 0)
+        self.history = QComboBox()
+        self.history.currentIndexChanged.connect(self._history_changed)
+        past = QHBoxLayout()
+        past.addWidget(QLabel("Auftrag"))
+        past.addWidget(self.history, 1)
+        rlay.addLayout(past)
         rlay.addWidget(self.tabs, 1)
         rlay.addWidget(self.progress)
         split = QSplitter()
@@ -343,13 +433,37 @@ class MainWindow(QMainWindow):
     def _project_changed(self) -> None:
         self.project_id = self.project.currentData()
         self.doc_ids = [d["id"] for d in self.orch.store.rows("SELECT id FROM documents WHERE project_id=? ORDER BY rowid", (self.project_id,))]
-        last = self.orch.store.one("SELECT id FROM runs WHERE project_id=? ORDER BY rowid DESC LIMIT 1", (self.project_id,))
-        self.run_id = last["id"] if last else None
+        self._load_history()
         self.chat.clear()
         for m in self.orch.store.rows("SELECT * FROM messages WHERE project_id=? ORDER BY id", (self.project_id,)):
             self._show_chat(m["sender"], m["body"])
         self._show_docs()
         self._refresh()
+
+    def _load_history(self, select: str | None = None) -> None:
+        runs = self.orch.store.rows("SELECT id, request, status, created_at FROM runs WHERE project_id=? ORDER BY rowid DESC", (self.project_id,))
+        self.history.blockSignals(True)
+        self.history.clear()
+        for r in runs:
+            when = local_time(r["created_at"])
+            request = " ".join(r["request"].split())
+            self.history.addItem(f"{when.strftime('%d.%m.%Y %H:%M') if when else ''} · {request[:70]}{'…' if len(request) > 70 else ''}", r["id"])
+        self.history.setCurrentIndex(max(0, self.history.findData(select)) if runs else -1)
+        self.history.blockSignals(False)
+        self.run_id = self.history.currentData()
+
+    def _history_changed(self) -> None:
+        self.run_id = self.history.currentData()
+        self._refresh()
+
+    def _drop_docs(self, files: list[str]) -> None:
+        for f in files:
+            self.add_document(f, guess_role(f.rsplit("/", 1)[-1]))
+
+    def _doc_checked(self, item: QTableWidgetItem) -> None:
+        if item.column() == 0 and item.row() < len(self._doc_rows):
+            doc = self._doc_rows[item.row()]["id"]
+            self.doc_ids = [d["id"] for d in self._doc_rows if (item.checkState() == Qt.Checked if d["id"] == doc else d["id"] in self.doc_ids)]
 
     def _add_docs(self, role: str) -> None:
         pattern = " ".join(f"*{s}" for s in sorted(SUFFIXES))
@@ -366,13 +480,18 @@ class MainWindow(QMainWindow):
 
     def _show_docs(self) -> None:
         rows = self.orch.store.rows("SELECT id,name,role,cloud_ok FROM documents WHERE project_id=? ORDER BY rowid", (self.project_id,))
+        self._doc_rows = rows
+        self.docs.blockSignals(True)
         self.docs.setRowCount(len(rows))
         for i, d in enumerate(rows):
             for j, text in enumerate((d["name"], d["role"].capitalize(), "gesperrt" if not d["cloud_ok"] else "freigegeben")):
                 item = QTableWidgetItem(text)
+                if j == 0:
+                    item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+                    item.setCheckState(Qt.Checked if d["id"] in self.doc_ids else Qt.Unchecked)
                 self.docs.setItem(i, j, item)
-        self.docs.setToolTip("Dokumente sind für die Cloud grundsätzlich gesperrt. Doppelklick auf „Cloud“ ändert die Freigabe.")
-        self._doc_rows = rows
+        self.docs.blockSignals(False)
+        self.docs.setToolTip("Dateien lassen sich hierher ziehen. Nur Dokumente mit Häkchen gehen in den nächsten Auftrag ein.\nDokumente sind für die Cloud grundsätzlich gesperrt. Doppelklick auf „Cloud“ ändert die Freigabe.")
 
     def _toggle_cloud(self, doc: dict) -> None:
         if self._busy():
@@ -409,6 +528,8 @@ class MainWindow(QMainWindow):
         self.input.clear()
         self._say("Du", text)
         self.run_id = self.orch.create(text, self.doc_ids, self.project_id)
+        self._load_history(self.run_id)
+        self.tabs.setCurrentIndex(0)
         self._launch()
 
     def _ask_question(self) -> None:
@@ -460,11 +581,13 @@ class MainWindow(QMainWindow):
             no = self.orch.best_round(self.run_id)
             audit = self.orch.store.payload(self.run_id, f"thanos.abschluss.{no}")
             text = f"{label}. {audit['abschlussbericht']}\n\nAbgelegt in: {self.orch.result_dir(self.run_id)}"
+            if notes := self.orch.conflict_notes(self.run_id):
+                text += "\n\n⚠ Bitte fachlich klären:\n" + "\n".join(f"• {n}" for n in notes)
             if note := self.orch.scope_note(self.run_id):
                 text += f"\n\nHinweis: {note}"
             if status == "pruefung_noetig":
                 text = "Es bleiben Vorbehalte, die sich nicht automatisch klären ließen. Bitte prüfe den Bericht.\n\n" + text
-            self.tabs.setCurrentWidget(self.result)
+            self.tabs.setCurrentWidget(self.result_page)
         else:
             last = self.orch.store.one("SELECT detail FROM errors WHERE run_id=? ORDER BY id DESC LIMIT 1", (self.run_id,))
             text = f"{label}. " + (error or (last["detail"] if last and status in ("fehler", "blockiert") else ""))
@@ -479,7 +602,7 @@ class MainWindow(QMainWindow):
         status = self.orch.store.run(self.run_id)["status"] if self.run_id else None
         self.resume_btn.setEnabled(self._paused if busy else status is not None and status not in FINAL)
         self.ask_btn.setEnabled(not busy and status in FINAL)
-        for w in (self.project, self.mode, self.models_btn, self.delete_btn):
+        for w in (self.project, self.mode, self.models_btn, self.delete_btn, self.history):
             w.setEnabled(not busy)
 
     # --- Anzeige ---
@@ -517,14 +640,47 @@ class MainWindow(QMainWindow):
         status = STATE[self.orch.store.run(self.run_id)["status"]][0] if self.run_id else "Kein Auftrag"
         self.progress.setFormat(f"{status} – {done} von {len(steps)} bekannten Schritten")
         msgs = self.orch.store.rows("SELECT * FROM messages WHERE run_id=? ORDER BY id", (self.run_id,)) if self.run_id else []
-        self.comm.setPlainText("\n\n".join(f"{m['sender']} → {m['recipient']}   {m['created_at']}\n"
-                                           + json.dumps(json.loads(m["body"]), ensure_ascii=False, indent=2) for m in msgs)
-                               or "Noch keine Übergaben.")
+        self.comm.setPlainText("\n\n".join(map(self._handover_text, msgs)) or "Noch keine Übergaben.")
         for view, name in ((self.result, "ergebnis.md"), (self.report, "pruefbericht.md")):
             path = self.orch.result_dir(self.run_id) / name if self.run_id else None
-            # Reiner Text: Modellausgaben dürfen keine Bilder/Links nachladen.
-            view.setPlainText(path.read_text(encoding="utf-8") if path and path.exists() else "Noch kein Ergebnis.")
+            view.show_markdown(path.read_text(encoding="utf-8") if path and path.exists() else "Noch kein Ergebnis.")
+        path = self._result_file()
+        for b in (self.copy_btn, self.save_btn, self.folder_btn):
+            b.setEnabled(path is not None)
+        released = path is not None and self.orch.store.run(self.run_id)["status"] == "fertig"
+        self.verdict.setText("" if path is None else "<b style='color:#34d399'>✓ Von THANOS freigegeben</b> – bitte vor Verwendung fachlich prüfen." if released else
+                             "<b style='color:#fb923c'>⚠ Nicht freigegeben</b> – offene Punkte stehen im Prüfbericht.")
         self._buttons()
+
+    @staticmethod
+    def _handover_text(m: dict) -> str:
+        """Lesbare Fassung; die vollständigen JSON-Übergaben liegen als uebergaben.json beim Ergebnis."""
+        h, when = json.loads(m["body"]), local_time(m["created_at"])
+        lines = [f"{when.strftime('%H:%M:%S') if when else ''}  {m['sender']} → {m['recipient']}   [{h['checkpoint']}]", f"   {h['summary']}"]
+        lines += [f"   ⚠ {b}" for b in h["blockers"]]
+        if h["evidence"]:
+            lines.append(f"   Belege/Nachweise: {len(h['evidence'])}")
+        return "\n".join([*lines, f"   Weiter: {h['next_action']}"])
+
+    # --- Ergebnis weiterverwenden ---
+    def _result_file(self):
+        path = self.orch.result_dir(self.run_id) / "ergebnis.md" if self.run_id else None
+        return path if path and path.exists() else None
+
+    def _copy_result(self) -> None:
+        QApplication.clipboard().setText(self._result_file().read_text(encoding="utf-8"))
+        self.statusBar().showMessage("Ergebnis in die Zwischenablage kopiert.", 4000)
+
+    def _save_result(self) -> None:
+        target, _ = QFileDialog.getSaveFileName(self, "Ergebnis speichern", "ergebnis.md", "Markdown (*.md);;Text (*.txt)")
+        if target:
+            try:
+                shutil.copyfile(self._result_file(), target)
+            except OSError as exc:
+                QMessageBox.warning(self, "Speichern", f"Nicht gespeichert: {exc.strerror}")
+
+    def _open_folder(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._result_file().parent)))
 
     def _measure(self) -> None:
         router = self.orch.router
@@ -561,6 +717,7 @@ class MainWindow(QMainWindow):
                 self._say("THANOS", "Ein Modellaufruf reagiert noch nicht. Bitte erneut schließen.")
                 return event.ignore()
         self.timer.stop()
+        self.ticker.stop()
         event.accept()
 
 

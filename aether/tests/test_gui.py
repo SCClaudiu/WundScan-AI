@@ -84,3 +84,54 @@ def test_question_and_delete(window):
     window.delete_current_project()
     assert window.project_id != old and window.docs.rowCount() == 0 and window.run_id is None
     assert "Warum?" not in window.chat.toPlainText()
+
+
+def run_to_end(window, text="Prüfe"):
+    window.input.setPlainText(text)
+    window._start()
+    window.pump(lambda: not window._busy() and status(window) == "fertig" and window.start_btn.isEnabled())
+
+
+def test_result_view_cannot_load_anything(window, connections):
+    window.result.show_markdown("# Titel\n\n![x](http://192.0.2.1/a.png) <img src='http://192.0.2.1/b.png'> [Link](http://192.0.2.1/)\n\n- **fett**")
+    window.pump(lambda: True)
+    assert "Titel" in window.result.toPlainText() and "**" not in window.result.toPlainText()
+    assert not window.result.openLinks() and "<img src='http" in window.result.toPlainText()      # HTML bleibt sichtbarer Text
+    assert connections == []
+
+
+def test_history_switches_between_orders(window):
+    run_to_end(window, "Erster Auftrag")
+    first = window.run_id
+    run_to_end(window, "Zweiter Auftrag")
+    assert window.history.count() == 2 and window.run_id != first and "Zweiter" in window.history.currentText()
+    window.history.setCurrentIndex(1)
+    assert window.run_id == first and "39,3" in window.result.toPlainText() and "freigegeben" in window.verdict.text()
+
+
+def test_only_checked_documents_are_used(window):
+    window.docs.item(1, 0).setCheckState(Qt.Unchecked)
+    run_to_end(window)
+    assert [d["name"] for d in window.orch.store.run_documents(window.run_id)] == ["quelle.txt"]
+    window.docs.item(1, 0).setCheckState(Qt.Checked)
+    assert len(window.doc_ids) == 2
+
+
+def test_drop_copy_and_save(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    (tmp_path / "zweiter_entwurf.txt").write_text("Temperatur 39,3 °C")
+    window.docs.dropped.emit([str(tmp_path / "zweiter_entwurf.txt")])
+    assert window.docs.item(2, 1).text() == "Entwurf"
+    assert not window.copy_btn.isEnabled()
+    run_to_end(window)
+    window.copy_btn.click()
+    assert "39,3" in QApplication.clipboard().text()
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "kopie.md"), ""))
+    window.save_btn.click()
+    assert "39,3" in (tmp_path / "kopie.md").read_text()
+
+
+def test_communication_is_readable(window):
+    run_to_end(window)
+    text = window.comm.toPlainText()
+    assert "THANOS → ANALYST" in text and "VERIFIER → EDITOR" in text and "Weiter:" in text and "{" not in text
