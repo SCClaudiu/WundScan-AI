@@ -56,7 +56,7 @@ INSTRUCTIONS = {
     "plan": "Verstehe den Auftrag und zerlege ihn in möglichst wenige, höchstens 3 voneinander unabhängige Analyse-Teilaufgaben für ANALYST. Für wenige kurze Dokumente genügt eine einzige. Nenne je "
             "Teilaufgabe die IDs der benötigten Dokumente. Prüfung und Umsetzung sind bereits fest eingeplant und keine Teilaufgaben. "
             "Lege überprüfbare Prüfkriterien fest.",
-    "analyse": "Bearbeite deine Teilaufgabe. Gib die wichtigsten Erkenntnisse mit Beleg an (dokument = ID, zitat = wörtlich). "
+    "analyse": "Bearbeite deine Teilaufgabe. Gib die wichtigsten Erkenntnisse (höchstens 12, je ein Satz) mit Beleg an (dokument = ID, zitat = wörtlich). "
                "Notiere Widersprüche zwischen den Dokumenten und offene Fragen.",
     "analyse_abschnitt": "Du siehst NUR EINEN ABSCHNITT eines langen Dokuments. Andere Abschnitte bearbeitet jemand anderes. Sammle aus diesem "
                          "Abschnitt alle Angaben, die für die Teilaufgabe wichtig sein können: Ereignisse, Werte, Uhrzeiten, Anordnungen, "
@@ -66,7 +66,7 @@ INSTRUCTIONS = {
                          "Passendes, bleiben die Listen leer. widersprueche: nur solche innerhalb dieses Abschnitts.",
     "pruefung_entwurf": "Prüfe unabhängig: 1. Vergleiche jedes Dokument mit rolle=\"entwurf\" Angabe für Angabe mit den Quellen. "
                         "2. Prüfe die Analysen auf unbelegte Aussagen. Für jeden Fehler ein Befund: stelle = wörtliches Zitat der "
-                        f"fehlerhaften Stelle, quelle = wörtliches Zitat aus der Quelle oder „{NOT_GIVEN}“. Schwere „hoch“ bei falschen "
+                        f"fehlerhaften Stelle, quelle = wörtliches Zitat aus der Quelle oder „{NOT_GIVEN}“. Höchstens 10 Befunde, je ein kurzer Satz Begründung, das Wichtigste zuerst. Schwere „hoch“ bei falschen "
                         "Messwerten, Arzneimitteln, Dosierungen oder Anordnungen. Ohne Fehler: leere Liste.",
     "umsetzung": "Erstelle das Endprodukt zum Auftrag im Feld ergebnis: vollständig, als Markdown oder Code, ohne Prüfkommentare, "
                  "Quellenhinweise oder Änderungstabelle. Falsche Angaben dürfen im Ergebnis gar nicht mehr vorkommen, auch nicht als "
@@ -97,6 +97,12 @@ EXCERPT_NOTE = ("HINWEIS: Dokumente mit auszug=\"ja\" sind zu lang und nur in w�
                 "trotzdem im Dokument stehen. Schließe daraus nicht, dass sie falsch oder nicht angegeben ist.")
 
 
+def _compact(value) -> str:
+    """Ein Eintrag je Zeile: lesbar für das Modell und deutlich kürzer als eingerücktes JSON."""
+    items = value if isinstance(value, list) else [value]
+    return "\n".join(json.dumps(x, ensure_ascii=False) for x in items)
+
+
 def build_prompt(agent_id: str, instruction: str, data: dict) -> tuple[str, str]:
     """Baut (system, user). Daten außerhalb der Zuständigkeit lösen einen Fehler aus."""
     agent = AGENT_DEFS[agent_id]
@@ -118,7 +124,7 @@ def build_prompt(agent_id: str, instruction: str, data: dict) -> tuple[str, str]
         elif key == "frage":
             question = value
         elif value:
-            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1)
+            text = value if isinstance(value, str) else _compact(value)
             parts.append(f"<daten-{nonce} art=\"{key}\">\n{text}\n</daten-{nonce}>")
     if any(d.get("auszug") for d in data.get("dokumente", [])):
         parts.append(EXCERPT_NOTE)

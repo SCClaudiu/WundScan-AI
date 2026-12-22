@@ -25,6 +25,7 @@ from .store import Store
 MAX_CORRECTIONS = 3
 MAX_ATTEMPTS = 2
 MAX_SUBTASKS = 4
+SHORT_DOCS = 6000       # Zeichen; darunter lohnt es nicht, dieselben Dokumente mehrfach zu lesen
 FINAL = ("fertig", "pruefung_noetig")
 # Vom Orchestrator gesetzt, nicht vom Modell: Ein echtes Modell erfand hier „wurde weitergeleitet“.
 NEXT_ACTION = {"ANALYST": "ANALYST bearbeitet die Teilaufgaben.", "VERIFIER": "VERIFIER prüft dieses Ergebnis.",
@@ -277,7 +278,7 @@ class Orchestrator:
         check = self._step(rid, "verifier.pruefung", "VERIFIER", "Quellen und Entwurf prüfen", "pruefung", "pruefung_entwurf",
                            base | {"dokumente": docs, "analysen": shared}, docs, "EDITOR", finish=finish_check, query=topic if drafts else "\n".join([topic, *quotes]), quotes=quotes)
         # Unwichtige „fehlend“-Hinweise nicht an EDITOR geben, sie verleiten zu Ballast.
-        todo = [f for f in check["befunde"] if f["schwere"] != "niedrig" and f["beleg_geprueft"]]
+        todo = self._work_list(check["befunde"], "\n".join(d["text"] for d in drafts))
 
         def finish_edit(p):
             p = self._finish_edit(p, sources)
@@ -297,7 +298,8 @@ class Orchestrator:
                 # Eigene Anweisung und ohne Entwurf: Sonst schrieb ein echtes Modell sein Ergebnis dreimal unverändert ab.
                 data = base | {"dokumente": reference, "befunde": todo, "vorheriges_ergebnis": previous["ergebnis"]}
             else:
-                data = base | {"dokumente": docs, "analysen": shared, "befunde": todo}
+                # Beim Korrigieren eines Entwurfs zählen Quelle und Befunde; die Analysen hat VERIFIER schon ausgewertet.
+                data = base | {"dokumente": docs, "analysen": [] if drafts else shared, "befunde": todo}
             result = self._step(rid, e_cp, "EDITOR", "Ergebnis erstellen" if no == 0 else f"Korrektur {no}", "umsetzung",
                                 "korrektur" if previous else "umsetzung", data, docs, "VERIFIER", finish=finish_edit,
                                 query="\n".join([previous["ergebnis"] if previous else topic if drafts else "\n".join([topic, *quotes]),
@@ -346,7 +348,7 @@ class Orchestrator:
             if audit.get("nur_hinweise") or no == limit:
                 break
             previous = result
-            todo = open_findings + [{"begruendung": m, "herkunft": "abschlusspruefung"} for m in audit["maengel"]]
+            todo = self._work_list(open_findings) + [{"begruendung": m, "herkunft": "abschlusspruefung"} for m in audit["maengel"]]
         self._write_results(rid)
         return "pruefung_noetig"
 
@@ -447,7 +449,16 @@ class Orchestrator:
         subs[-1]["dokumente"] += [x for x in labels if x not in used]    # kein Dokument darf untergehen
         if len(subs) > 1 and labels:
             subs = [s for s in subs if s["dokumente"]]
-        p["teilaufgaben"] = subs
+        merged: dict[tuple, dict] = {}
+        for i, s in enumerate(subs):
+            short = s["dokumente"] and sum(len(labels[x]["text"]) for x in s["dokumente"]) <= SHORT_DOCS
+            key = tuple(sorted(s["dokumente"])) if short else (i,)
+            if key in merged:
+                merged[key]["titel"] += f" + {s['titel']}"
+                merged[key]["auftrag"] += f"\n{s['auftrag']}"
+            else:
+                merged[key] = s
+        p["teilaufgaben"] = subs = list(merged.values())
         p["abschnitte"] = context.analysis_sections(request, subs, labels, self.router.input_budget("ANALYST"))
         return p
 
@@ -486,6 +497,22 @@ class Orchestrator:
             ok = (place_ok and (missing or source_ok)) or (f["art"] == "fehlend" and source_ok and not missing)
             only_excerpt = excerpt and missing and place_ok
             out.append(f | {"herkunft": "modell", "beleg_geprueft": bool(ok and not only_excerpt), "nur_auszug": only_excerpt})
+        return out
+
+    @staticmethod
+    def _work_list(findings: list[dict], draft: str = "") -> list[dict]:
+        """Kompakter Korrekturauftrag für EDITOR: ohne Doppelungen und ohne Hinweise auf gewollte Auslassungen des Entwurfs."""
+        out: list[dict] = []
+        for f in sorted(findings, key=lambda f: f["herkunft"] != "regel"):
+            placed = factcheck.quote_exists(f["stelle"], draft)
+            if f["schwere"] == "niedrig" or not f["beleg_geprueft"] or (draft and f["schwere"] != "hoch" and not placed):
+                continue
+            # Modellbefund zur selben Stelle wie ein Regelbefund, der dieselbe Quellenangabe nennt: nichts Neues.
+            if f["herkunft"] == "modell" and any(
+                    (factcheck.quote_exists(o["stelle"], f["stelle"]) or factcheck.quote_exists(f["stelle"], o["stelle"]))
+                    and factcheck.quote_exists(o["quelle"], f["quelle"]) for o in out):
+                continue
+            out.append({k: f[k] for k in ("stelle", "quelle", "begruendung", "vorschlag")})
         return out
 
     @staticmethod

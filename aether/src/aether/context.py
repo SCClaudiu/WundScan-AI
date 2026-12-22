@@ -89,7 +89,7 @@ def _trim_analyses(analyses: list[dict], query: str, room: int) -> list[dict]:
              for j, e in enumerate(a["erkenntnisse"]) if e["beleg_geprueft"]]
     keep = set()
     for _, i, j in sorted(items):
-        cost = len(json.dumps(analyses[i]["erkenntnisse"][j], ensure_ascii=False, indent=1)) + 40
+        cost = len(json.dumps(analyses[i]["erkenntnisse"][j], ensure_ascii=False)) + 40
         if cost <= room:
             keep.add((i, j))
             room -= cost
@@ -116,8 +116,18 @@ def fit(agent: str, instruction: str, data: dict, budget: int | None, query: str
     whole = [d for d in docs if d["role"] == "entwurf"] if instruction not in ("plan", "antwort") else []
     cut = [d for d in docs if d not in whole] or docs
     empty = [d | {"text": "", "auszug": True} if d in cut else d for d in docs]
-    room = total - len("".join(build_prompt(agent, instruction, data | {"dokumente": empty}))) - 200
-    if not cut or room < (PASSAGE_CHARS + len(GAP)) * (len(cut) + 1):
+    need = (PASSAGE_CHARS + len(GAP)) * (len(cut) + 1)
+
+    def left() -> int:
+        return total - len("".join(build_prompt(agent, instruction, data | {"dokumente": empty}))) - 200
+    room = left()
+    if room < need and data.get("analysen"):
+        data["analysen"] = []       # Hilfsmaterial; Dokumente und Befunde sind wichtiger
+        room = left()
+    while room < need and len(data.get("befunde") or []) > 5:
+        data["befunde"] = data["befunde"][:-1]      # stehen nach Wichtigkeit; der Rest kommt über die Ergebnisprüfung zurück
+        room = left()
+    if not cut or room < need:
         raise ProviderError("kontext_zu_gross", "Auftrag, Entwurf und Zwischenergebnisse sind zusammen zu lang für das Modell. "
                                                 "num_ctx erhöhen oder den Entwurf teilen.")
     if instruction in ("pruefung_ergebnis", "abschluss"):

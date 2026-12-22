@@ -130,3 +130,40 @@ def test_finding_without_a_change_is_ignored(make):
     rid = example_run(orch)
     assert orch.execute(rid) == "fertig"
     assert not orch.store.step(rid, "editor.umsetzung.1")
+
+
+def test_tasks_on_the_same_short_documents_are_merged(make):
+    def planner(r, b):
+        if r.kind == "plan":
+            b["teilaufgaben"] = [{"titel": t, "auftrag": f"{t} prüfen", "dokumente": ["D1", "D2"]} for t in ("Werte", "Arzneien", "Zeiten")]
+        return b
+    sim = Scripted(planner)
+    orch = make(simulated=sim)
+    rid = example_run(orch)
+    assert orch.execute(rid) == "fertig"
+    analyses = [r.user for r in sim.requests if r.kind == "analyse"]
+    assert len(analyses) == 1 and all(f"{t} prüfen" in analyses[0] for t in ("Werte", "Arzneien", "Zeiten"))
+
+
+def test_editor_gets_a_compact_work_list():
+    from aether.orchestrator import Orchestrator
+    def f(**kw):
+        return {"art": "abweichung", "schwere": "hoch", "stelle": "", "quelle": "", "begruendung": "b", "vorschlag": "v", "herkunft": "modell",
+                "beleg_geprueft": True} | kw
+    draft = "Am 11.10. betrug die Temperatur 38,9 °C. Husten."
+    todo = Orchestrator._work_list([
+        f(stelle="Temperatur 38,9 °C", quelle="Temperatur 36,7 °C, Blutdruck 128/76 mmHg."),                       # doppelt zur Regel
+        f(stelle="Am 11.10. betrug die Temperatur 38,9 °C.", quelle="36,7 °C", herkunft="regel"),
+        f(stelle="Husten", quelle="kein Husten"), f(stelle="Es fehlt der Blutdruck", quelle="128/76", schwere="mittel"),
+        f(stelle="x", quelle="y", beleg_geprueft=False), f(stelle="nicht angegeben", quelle="Marcumar", schwere="hoch", herkunft="regel")], draft)
+    assert [t["stelle"] for t in todo] == ["Am 11.10. betrug die Temperatur 38,9 °C.", "nicht angegeben", "Husten"]
+    assert set(todo[0]) == {"stelle", "quelle", "begruendung", "vorschlag"}
+
+
+def test_intermediate_results_never_block_the_editor():
+    from aether import context
+    docs = [{"label": "D1", "name": "a", "role": "quelle", "text": "Temperatur 36,7 °C. " * 60}]
+    finding = {"stelle": "s" * 200, "quelle": "q" * 200, "begruendung": "b" * 300, "vorschlag": "v" * 200}
+    analyses = [{"erkenntnisse": [{"aussage": "a" * 200, "dokument": "D1", "zitat": "z" * 100, "beleg_geprueft": True}] * 20, "widersprueche": []}]
+    _, user, cut = context.fit("EDITOR", "umsetzung", {"auftrag": "x", "dokumente": docs, "analysen": analyses, "befunde": [finding] * 30}, 4096, "Temperatur")
+    assert cut and 5 <= user.count("s" * 200) < 30 and "Temperatur 36,7" in user
