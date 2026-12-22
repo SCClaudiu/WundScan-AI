@@ -136,3 +136,28 @@ def test_prompt_frame_is_stable_for_the_same_documents_only():
     def head(text, question):
         return build_prompt("THANOS", "antwort", {"auftrag": "x", "dokumente": [{"label": "D1", "name": "a", "role": "quelle", "text": text}], "frage": question})[1][:60]
     assert head("abc", "eins") == head("abc", "zwei") != head("abd", "eins")
+
+
+def test_auditor_cannot_reject_a_correctly_reported_conflict(make, tmp_path):
+    from conftest import Scripted
+
+    def model(r, b):
+        if r.kind == "abschluss":
+            return b | {"freigabe": False, "maengel": [
+                {"mangel": "Ramipril-Dosierung unstimmig", "stelle": "Ramipril 5 mg 1-0-0", "quelle": "Ramipril 5 mg 1-0-1."},
+                {"mangel": "Paracetamol 500 mg stimmt nicht mit 1 g überein", "stelle": "", "quelle": ""}]}
+        return b
+    orch = make(simulated=Scripted(model))
+    rid = conflict_run(orch, tmp_path)
+    assert orch.execute(rid) == "fertig"
+    report = (orch.result_dir(rid) / "pruefbericht.md").read_text()
+    assert "Bitte fachlich klären" in report and "nur wegen des Widerspruchs" in report
+
+
+def test_other_objections_are_not_excused_by_a_conflict():
+    from aether.assignment import about_conflict
+    found = conflicts([("D1", PLAN_A), ("D2", PLAN_B)])
+    assert about_conflict("Paracetamol 500 mg statt 1 g", found)
+    assert not about_conflict("Ibuprofen 400 mg fehlt", found)
+    assert not about_conflict("Paracetamol 500 mg und 750 mg genannt", found)
+    assert not about_conflict("Die Allergie fehlt", found)

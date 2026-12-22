@@ -145,6 +145,17 @@ def one_sided(text: str, sources: list[tuple[str, str]], found: list[dict]) -> l
     return out
 
 
+def about_conflict(objection: str, found: list[dict]) -> bool:
+    """Betrifft ein Einwand nur einen bekannten Widerspruch der Quellen? Dann nennt er dessen Werte und keine anderen derselben Art."""
+    values = set(extract_values(objection))
+    for f in found:
+        sides = {tuple(k) for side in f["seiten"] for k in side}
+        same_kind = {k for k in values if k[0] in {u for u, _ in sides}}
+        if same_kind and same_kind <= sides and (not f.get("arznei") or f["arznei"] in extract_drugs(objection)):
+            return True
+    return False
+
+
 def _doses(text: str) -> dict[str, dict[tuple[str, str], str]]:
     """{Arzneimittel: Dosis- und Häufigkeitsangaben}, nur aus Sätzen mit genau einem Arzneimittel."""
     out: dict[str, dict[tuple[str, str], str]] = {}
@@ -189,7 +200,7 @@ def _dose_conflicts(sources: list[tuple[str, str]]) -> list[dict]:
                         l_raw, r_raw = "; ".join(x.values()), "; ".join(y.values())
                         f = _finding("widerspruch", "hoch", l_raw, r_raw, f"Die Quellen widersprechen sich bei {drug.capitalize()}: {a} nennt {l_raw}, {b} nennt {r_raw}.",
                                      "Beide Angaben mit Dokument nennen und ärztlich klären lassen; keine auswählen.")
-                        out.append(f | {"seiten": [[list(k) for k in x], [list(k) for k in y]], "datum": "", "zeiten": []})
+                        out.append(f | {"seiten": [[list(k) for k in x], [list(k) for k in y]], "datum": "", "zeiten": [], "arznei": drug})
     return out
 
 
