@@ -80,7 +80,8 @@ SCHEMAS: dict[str, dict] = {
     "umsetzung": _obj(
         summary=S, ergebnis=S, aenderungen=_arr(_obj(vorher=S, nachher=S, grund=S)),
         offene_punkte=_arr(S)),
-    "abschluss": _obj(summary=S, freigabe=B, maengel=_arr(S), abschlussbericht=S),
+    "abschluss": _obj(        # Mängel vor der Entscheidung: Das Modell schreibt die Felder in dieser Reihenfolge.
+        summary=S, maengel=_arr(_obj(mangel=S, stelle=S, quelle=S)), freigabe=B, abschlussbericht=S),
     "antwort": _obj(summary=S, antwort=S, belege=_arr(_obj(dokument=S, zitat=S))),
 }
 

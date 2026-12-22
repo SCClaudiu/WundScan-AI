@@ -167,3 +167,43 @@ def test_intermediate_results_never_block_the_editor():
     analyses = [{"erkenntnisse": [{"aussage": "a" * 200, "dokument": "D1", "zitat": "z" * 100, "beleg_geprueft": True}] * 20, "widersprueche": []}]
     _, user, cut = context.fit("EDITOR", "umsetzung", {"auftrag": "x", "dokumente": docs, "analysen": analyses, "befunde": [finding] * 30}, 4096, "Temperatur")
     assert cut and 5 <= user.count("s" * 200) < 30 and "Temperatur 36,7" in user
+
+
+def audit_with(text, stelle, quelle, seen=None):
+    def model(r, b):
+        if r.kind == "abschluss":
+            if seen is not None:
+                seen.append(r.user)
+            return b | {"freigabe": False, "maengel": [{"mangel": text, "stelle": stelle, "quelle": quelle}]}
+        return b
+    return Scripted(model)
+
+
+def test_unfounded_objection_is_returned_once_and_then_goes_to_the_user(make):
+    seen = []
+    sim = audit_with("Die Dosierung ist korrekt, doch die Korrektur fehlt.", "Paracetamol 500 mg", "Paracetamol 500 mg", seen)
+    orch = make(simulated=sim)
+    rid = example_run(orch)
+    assert orch.execute(rid) == "pruefung_noetig"
+    assert len(seen) == 2 and "Kein genannter Mangel ist belegt" in seen[1]
+    assert sum(r.kind == "umsetzung" for r in sim.requests) == 1        # EDITOR wird nicht mit Scheinmängeln beschäftigt
+    assert "ohne gültigen Beleg" in (orch.result_dir(rid) / "pruefbericht.md").read_text()
+
+
+def test_founded_objection_still_triggers_corrections(make):
+    sim = audit_with("Die Messart gehört nicht hinein.", "Ohrmessung", "Ohrmessung")
+    orch = make(simulated=sim)
+    assert orch.execute(example_run(orch)) == "pruefung_noetig"
+    assert sum(r.kind == "umsetzung" for r in sim.requests) == 1       # gleiche Stelle und Quelle: kein Unterschied
+    sim = audit_with("Angabe ist unklar.", "müde, trinkt wenig", "klagt über Gliederschmerzen")
+    orch = make(simulated=sim, home=orch.config.home.parent / "h2")
+    orch.execute(example_run(orch))
+    assert sum(r.kind == "umsetzung" for r in sim.requests) == 2
+
+
+def test_self_refuting_reasons():
+    from aether.orchestrator import SELF_REFUTING
+    for s in ("Die Dosierung ist korrekt, doch …", "Die Angabe ist jedoch korrekt übernommen.", "Der Wert stimmt mit der Quelle überein."):
+        assert SELF_REFUTING.search(s), s
+    for s in ("Der Wert ist nicht korrekt.", "Der korrekte Wert für 07:30 Uhr ist 36,7 °C.", "Das Knie ist falsch angegeben.", "Der Wert stimmt nicht mit der Quelle überein."):
+        assert not SELF_REFUTING.search(s), s

@@ -152,7 +152,7 @@ def test_completeness_objection_from_excerpts_goes_to_the_user(make, tmp_path):
     def model(r, b):
         if r.kind == "umsetzung":
             return b | {"ergebnis": SOURCE}
-        return b | {"freigabe": False, "maengel": ["Singrunde fehlt"]} if r.kind == "abschluss" else b
+        return b | {"freigabe": False, "maengel": [{"mangel": "Singrunde fehlt", "stelle": "nicht angegeben", "quelle": ""}]} if r.kind == "abschluss" else b
     sim = Scripted(model)
     orch = make(simulated=sim)
     rid = long_run(orch, tmp_path)

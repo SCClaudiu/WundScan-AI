@@ -83,7 +83,9 @@ INSTRUCTIONS = {
                          "Bei Programmcode: Logikfehler und Risiken melden. Ohne Fehler: leere Liste.",
     "abschluss": "Führe als Auditor die Abschlussprüfung durch: Erfüllt das Ergebnis Auftrag und Prüfkriterien, sind alle Angaben belegt, "
                  "sind die gemeldeten Befunde behoben? freigabe=true nur, wenn keine wesentlichen Mängel bestehen; sonst unter maengel "
-                 "nur Mängel nennen, die im Ergebnis JETZT noch vorhanden sind, keine bereits behobenen. Eine Zusammenfassung darf Routineangaben weglassen; Unvollständigkeit ist nur ein Mangel, wenn der "
+                 "nur Mängel nennen, die im Ergebnis JETZT noch vorhanden sind, keine bereits behobenen. Je Mangel: stelle = wörtliches Zitat aus dem Ergebnis "
+                 f"(bei einer fehlenden Angabe „{NOT_GIVEN}“), quelle = wörtliches Zitat aus der Quelle. Eine richtige Angabe ist kein Mangel. Dass Korrekturen im Ergebnis nicht "
+                 "erwähnt werden, ist gewollt und kein Mangel. Eine Zusammenfassung darf Routineangaben weglassen; Unvollständigkeit ist nur ein Mangel, wenn der "
                  "Auftrag die Angabe verlangt oder eine Anordnung, ein Arzneimittel oder ein besonderes Ereignis fehlt. abschlussbericht: kurze, verständliche Zusammenfassung für den Benutzer.",
     "antwort": "Beantworte die FRAGE DES BENUTZERS zum abgeschlossenen Auftrag, kurz und verständlich, im Feld antwort. Stütze dich nur auf "
                "Dokumente, Ergebnis und Befunde. Geht es um einen Zeitpunkt oder Verlauf, nenne alle Einträge dieses Tages zum Thema mit Uhrzeit, "

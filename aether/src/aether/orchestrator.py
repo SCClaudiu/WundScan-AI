@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import re
 import shutil
 import threading
 import time
@@ -31,6 +32,10 @@ FINAL = ("fertig", "pruefung_noetig")
 NEXT_ACTION = {"ANALYST": "ANALYST bearbeitet die Teilaufgaben.", "VERIFIER": "VERIFIER prüft dieses Ergebnis.",
                "EDITOR": "EDITOR setzt um und korrigiert Befunde.", "THANOS": "THANOS führt die Abschlussprüfung durch.",
                "Benutzer": "Benutzer prüft das Ergebnis fachlich."}
+
+
+# Echte Modelle melden „Mängel“ wie „… ist korrekt, doch …“. „nicht korrekt“ und „der korrekte Wert ist …“ sind nicht gemeint.
+SELF_REFUTING = re.compile(r"\b(?:ist|sind|wurden?|entspricht|stimmt|stimmen)\b(?:(?!\bnicht\b|\bkein)[^.;]){0,40}\b(?:korrekt|richtig|zutreffend|überein)\b", re.I)
 
 
 class RunBusy(RuntimeError):
@@ -324,7 +329,10 @@ class Orchestrator:
                                  query=result["ergebnis"])
             open_findings = [f for f in verdict["befunde"] if f["schwere"] == "hoch" and f["beleg_geprueft"]]
 
-            def finish_audit(p, blocking=open_findings):
+            def finish_audit(p, blocking=open_findings, text=result["ergebnis"]):
+                solid = [m["mangel"] for m in p["maengel"] if self._founded(m, text, sources, bool(drafts))]
+                p["hinweise"] = [m["mangel"] for m in p["maengel"] if m["mangel"] not in solid]
+                p["maengel"] = solid
                 p["modell_freigabe"] = p["freigabe"]
                 p["freigabe"] = p["freigabe"] and not blocking     # Regelbefunde kann kein Modell überstimmen
                 p["offene_befunde"] = len(blocking)
@@ -332,7 +340,10 @@ class Orchestrator:
                     p["maengel"] = []
                 # Aus Auszügen lässt sich Vollständigkeit nicht beurteilen: Ein echtes Modell ließ deshalb ein richtiges Ergebnis
                 # um lückenhafte Datumslisten „ergänzen“. Solche Einwände gehen an den Benutzer, nicht an EDITOR.
-                p["nur_hinweise"] = p["auszug"] and not p["freigabe"] and not blocking
+                p["nur_hinweise"] = not p["freigabe"] and not blocking and (p["auszug"] or not solid)
+                if not p["modell_freigabe"] and not blocking and not solid:
+                    raise Improve("Kein genannter Mangel ist belegt: " + " | ".join(h[:200] for h in p["hinweise"][:3]) + " – Vergleiche die Stellen noch "
+                                  "einmal mit der Quelle. Nenne nur Mängel mit wörtlicher stelle und quelle. Gibt es keinen, setze freigabe=true.", p)
                 return p
             audit = self._step(rid, t_cp, "THANOS", "Abschlussprüfung (Auditor)", "abschluss", "abschluss",
                                base | {"dokumente": reference, "pruefkriterien": plan["pruefkriterien"] + (scope if drafts else []), "ergebnis": result["ergebnis"],
@@ -482,6 +493,18 @@ class Orchestrator:
         return p
 
     @staticmethod
+    def _founded(m: dict, result: str, sources: str, draft: bool) -> bool:
+        """Ein Mangel löst nur dann eine Korrektur aus, wenn seine Zitate stimmen und er sich nicht selbst widerlegt."""
+        missing = m["stelle"].strip(" .").lower() in ("", NOT_GIVEN)
+        no_source = m["quelle"].strip(" .").lower() in ("", NOT_GIVEN)
+        if SELF_REFUTING.search(m["mangel"]) or factcheck.same_text(m["stelle"], m["quelle"]):
+            return False
+        if missing:     # Fehlendes: Der Umfang eines Entwurfs ist gewollt; sonst muss die Angabe in der Quelle stehen und im Ergebnis fehlen.
+            return not draft and (not sources or (not no_source and factcheck.quote_exists(m["quelle"], sources)
+                                                  and not factcheck.quote_exists(m["quelle"], result)))
+        return factcheck.quote_exists(m["stelle"], result) and (no_source or not sources or factcheck.quote_exists(m["quelle"], sources))
+
+    @staticmethod
     def _check_findings(findings: list[dict], text: str, sources: str, excerpt: bool = False) -> list[dict]:
         """Modellbefunde zählen nur, wenn ihre Zitate wirklich existieren.
 
@@ -496,6 +519,8 @@ class Orchestrator:
             place_ok = factcheck.quote_exists(f["stelle"], text)
             ok = (place_ok and (missing or source_ok)) or (f["art"] == "fehlend" and source_ok and not missing)
             only_excerpt = excerpt and missing and place_ok
+            if SELF_REFUTING.search(f["begruendung"]):
+                f = f | {"schwere": "niedrig"}      # „… ist jedoch korrekt übernommen“: bleibt im Bericht, löst aber nichts aus
             out.append(f | {"herkunft": "modell", "beleg_geprueft": bool(ok and not only_excerpt), "nur_auszug": only_excerpt})
         return out
 
@@ -534,7 +559,7 @@ class Orchestrator:
         if kind == "pruefung":
             return [f["begruendung"] for f in p["befunde"] if f["schwere"] == "hoch" and f["beleg_geprueft"]]
         if kind == "abschluss":
-            return [] if p["freigabe"] else (p["maengel"] or ["Offene Prüfbefunde"])
+            return [] if p["freigabe"] else (p["maengel"] or p["hinweise"] or ["Offene Prüfbefunde"])
         if kind == "antwort":
             return list(p["warnungen"])
         return list({"analyse": p.get("offene_fragen"), "umsetzung": p.get("offene_punkte"), "plan": p.get("offene_fragen")}[kind] or [])
@@ -588,8 +613,9 @@ class Orchestrator:
         if note := self.scope_note(rid):
             lines += ["## Umfang der Prüfung", "", note, ""]
 
-        if audit["maengel"]:
-            lines += ["## Offene Einwände von THANOS", "", *(f"- {m}" for m in audit["maengel"]), ""]
+        if audit["maengel"] or (audit["hinweise"] and not audit["freigabe"]):
+            lines += ["## Offene Einwände von THANOS", "", *(f"- {m}" for m in audit["maengel"]),
+                      *(f"- {m} _(ohne gültigen Beleg, bitte selbst beurteilen)_" for m in audit["hinweise"]), ""]
 
         def findings(title: str, items: list[dict]) -> None:
             lines.extend([f"## {title}", ""])
