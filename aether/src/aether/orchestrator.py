@@ -226,13 +226,17 @@ class Orchestrator:
 
         def analyse(job):
             cp, sub, own = job
-            return self._step(rid, cp, "ANALYST", sub["titel"], "analyse", "analyse",
+            return self._step(rid, cp, "ANALYST", sub["titel"], "analyse", "analyse_abschnitt" if "start" in sub else "analyse",
                               base | {"teilaufgabe": {k: sub[k] for k in ("titel", "auftrag")}, "dokumente": own}, docs, "VERIFIER",
                               finish=lambda p: self._finish_analysis(p, labels))
         analyses = self._parallel(analyse, jobs)
         shared = [{k: a[k] for k in ("erkenntnisse", "widersprueche", "offene_fragen", "loesungsansatz")} for a in analyses]
         # Suchbegriffe für Auszüge aus langen Quellen
-        quotes = "\n".join(e["zitat"] for a in analyses for e in a["erkenntnisse"] if e["beleg_geprueft"])
+        quotes = [e["zitat"] for a in analyses for e in a["erkenntnisse"] if e["beleg_geprueft"]]
+        if plan.get("abschnitte"):
+            # Echte Modelle schließen trotz Verbot aus einem Abschnitt auf das Ganze („kein Sturz dokumentiert“). Weitergereicht werden
+            # deshalb keine Aussagen; die belegten Zitate bestimmen nur, welche Originalstellen die anderen Agenten sehen.
+            shared = []
         topic = "\n".join([run["request"], *(d["text"] for d in drafts)])
 
         def finish_check(p):
@@ -241,7 +245,7 @@ class Orchestrator:
             p["befunde"] = rules + self._check_findings(p["befunde"], everything, sources, p["auszug"])
             return p
         check = self._step(rid, "verifier.pruefung", "VERIFIER", "Quellen und Entwurf prüfen", "pruefung", "pruefung_entwurf",
-                           base | {"dokumente": docs, "analysen": shared}, docs, "EDITOR", finish=finish_check, query=topic if drafts else topic + quotes)
+                           base | {"dokumente": docs, "analysen": shared}, docs, "EDITOR", finish=finish_check, query=topic if drafts else "\n".join([topic, *quotes]), quotes=quotes)
         # Unwichtige „fehlend“-Hinweise nicht an EDITOR geben, sie verleiten zu Ballast.
         todo = [f for f in check["befunde"] if f["schwere"] != "niedrig" and f["beleg_geprueft"]]
 
@@ -257,8 +261,9 @@ class Orchestrator:
                 data = base | {"dokumente": docs, "analysen": shared, "befunde": todo}
             result = self._step(rid, e_cp, "EDITOR", "Ergebnis erstellen" if no == 0 else f"Korrektur {no}", "umsetzung",
                                 "korrektur" if previous else "umsetzung", data, docs, "VERIFIER", finish=lambda p: self._finish_edit(p, sources),
-                                query="\n".join([previous["ergebnis"] if previous else topic if drafts else topic + quotes,
-                                                 *(str(f.get(k, "")) for f in todo for k in ("stelle", "quelle", "begruendung"))]))
+                                query="\n".join([previous["ergebnis"] if previous else topic if drafts else "\n".join([topic, *quotes]),
+                                                 *(str(f.get(k, "")) for f in todo for k in ("stelle", "quelle", "begruendung"))]),
+                                quotes=quotes)
 
             def finish_result(p, text=result["ergebnis"]):
                 rules = factcheck.compare(text, sources) if sources else []
@@ -266,7 +271,7 @@ class Orchestrator:
                 return p
             verdict = self._step(rid, v_cp, "VERIFIER", "Ergebnis prüfen", "pruefung", "pruefung_ergebnis",
                                  base | {"dokumente": reference, "ergebnis": result["ergebnis"]}, docs, "THANOS", finish=finish_result,
-                                 query=result["ergebnis"])
+                                 query=result["ergebnis"], quotes=quotes)
             open_findings = [f for f in verdict["befunde"] if f["schwere"] == "hoch" and f["beleg_geprueft"]]
 
             def finish_audit(p, blocking=open_findings):
@@ -280,7 +285,7 @@ class Orchestrator:
                                base | {"dokumente": reference, "pruefkriterien": plan["pruefkriterien"], "ergebnis": result["ergebnis"],
                                        "befunde": open_findings}, docs,
                                lambda p, last=no == MAX_CORRECTIONS: "Benutzer" if p["freigabe"] or last else "EDITOR", finish=finish_audit,
-                               query=result["ergebnis"])
+                               query=result["ergebnis"], quotes=quotes)
             if audit["freigabe"]:
                 self._decide_once(rid, f"Abschluss Runde {no}", "Freigabe")
                 self._write_results(rid)
@@ -308,7 +313,7 @@ class Orchestrator:
 
     # --- Einzelschritt -----------------------------------------------------
     def _step(self, rid: str, cp: str, agent: str, title: str, kind: str, instruction: str, data: dict, docs: list[dict],
-              recipient: str | Callable[[dict], str], finish: Callable[[dict], dict], query: str | None = None) -> dict:
+              recipient: str | Callable[[dict], str], finish: Callable[[dict], dict], query: str | None = None, quotes: list[str] = ()) -> dict:
         if (saved := self.store.payload(rid, cp)) is not None:
             self._emit(rid, "uebersprungen", agent, cp)
             return saved
@@ -318,7 +323,7 @@ class Orchestrator:
         error: ProviderError | None = None
         for attempt in range(MAX_ATTEMPTS):
             try:
-                system, user, cut = context.fit(agent, instruction, data, self.router.input_budget(agent), query)
+                system, user, cut = context.fit(agent, instruction, data, self.router.input_budget(agent), query, quotes)
                 label = self.router.label(agent)
                 self.store.start_step(rid, cp, label, label.startswith("simuliert"))
                 self._changed(rid, agent, cp)
@@ -453,7 +458,7 @@ class Orchestrator:
         parts = [n for p in payloads if (n := len(p.get("abschnitte", [])))]
         if not parts and not any(p.get("auszug") for p in payloads):
             return ""
-        read = f"ANALYST hat alles in {parts[0]} Abschnitten gelesen. " if parts else ""
+        read = f"ANALYST hat die Quellen vollständig in {parts[0]} Abschnitten gelesen. " if parts else ""
         return (f"Die Dokumente sind zu lang, um sie dem Modell am Stück zu geben. {read}Andere Schritte arbeiteten zum Teil nur mit "
                 "wörtlichen Auszügen und können etwas übersehen haben. Der Regelabgleich lief über den vollständigen Text, ist bei langen "
                 "Quellen aber schwächer: Ein falscher Wert fällt nicht auf, wenn er irgendwo anders in der Quelle vorkommt.")

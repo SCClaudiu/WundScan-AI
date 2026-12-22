@@ -55,6 +55,11 @@ INSTRUCTIONS = {
             "Lege überprüfbare Prüfkriterien fest.",
     "analyse": "Bearbeite deine Teilaufgabe. Gib die wichtigsten Erkenntnisse mit Beleg an (dokument = ID, zitat = wörtlich). "
                "Notiere Widersprüche zwischen den Dokumenten und offene Fragen.",
+    "analyse_abschnitt": "Du siehst NUR EINEN ABSCHNITT eines langen Dokuments. Andere Abschnitte bearbeitet jemand anderes. Sammle aus diesem "
+                         "Abschnitt alle Angaben, die für die Teilaufgabe wichtig sein können: Ereignisse, Werte, Uhrzeiten, Anordnungen, "
+                         "Arzneimittel. Jede Erkenntnis nennt Datum oder Zusammenhang und ein wörtliches Zitat (dokument = ID). Schreibe NICHT, "
+                         "dass etwas fehlt, nicht angegeben oder nicht dokumentiert ist: Das kannst du nicht wissen. Findest du nichts "
+                         "Passendes, bleiben die Listen leer. widersprueche: nur solche innerhalb dieses Abschnitts.",
     "pruefung_entwurf": "Prüfe unabhängig: 1. Vergleiche jedes Dokument mit rolle=\"entwurf\" Angabe für Angabe mit den Quellen. "
                         "2. Prüfe die Analysen auf unbelegte Aussagen. Für jeden Fehler ein Befund: stelle = wörtliches Zitat der "
                         f"fehlerhaften Stelle, quelle = wörtliches Zitat aus der Quelle oder „{NOT_GIVEN}“. Schwere „hoch“ bei falschen "

@@ -41,19 +41,31 @@ def _terms(text: str) -> set[str]:
     return {t[:7] for t in _TERM.findall(text.lower())}
 
 
-def _excerpts(docs: list[dict], query: str, room: int) -> list[dict]:
-    """Wählt die Passagen mit den seltensten gemeinsamen Begriffen; der Anfang jedes Dokuments ist immer dabei."""
+def _excerpts(docs: list[dict], query: str, quotes: list[str], room: int) -> list[dict]:
+    """Wählt die Passagen mit den seltensten gemeinsamen Begriffen; der Anfang jedes Dokuments ist immer dabei.
+
+    Von ANALYST belegte Stellen erhalten einen Bonus, außer wenn das Zitat überall vorkommt (Routineeinträge)."""
     found = [(i, a, b, _terms(d["text"][a:b])) for i, d in enumerate(docs) for a, b in split(d["text"], PASSAGE_CHARS)]
     count = Counter(t for *_, terms in found for t in terms)
     wanted = _terms(query)
 
-    def rank(p):
-        return (p[1] != 0, -sum(math.log(1 + len(found) / count[t]) for t in p[3] & wanted), p[0], p[1])
+    spans = [(i, at, at + len(q)) for q in quotes if q.strip() for i, d in enumerate(docs)
+             if 0 < d["text"].count(q) <= 3 for at in _positions(d["text"], q)]
+
+    def score(p):
+        cited = any(i == p[0] and a < p[2] and b > p[1] for i, a, b in spans)
+        return sum(math.log(1 + len(found) / count[t]) for t in p[3] & wanted) + (math.log(1 + len(found)) if cited else 0)
+    points = {p[:2]: score(p) for p in found}
     chosen = []
-    for p in sorted(found, key=rank):
-        cost = p[2] - p[1] + len(GAP)
-        if (p[1] == 0 or p[3] & wanted) and cost <= room:
-            chosen.append(p)
+    for n in sorted(range(len(found)), key=lambda n: (found[n][1] != 0, -points[found[n][:2]], n)):
+        p, group = found[n], [found[n]]
+        # Beginnt die Passage mitten im Absatz, gehört die Stelle davor dazu (dort steht oft das Datum).
+        if p[1] and not docs[p[0]]["text"][:p[1]].endswith("\n\n"):
+            group.insert(0, found[n - 1])
+        group = [g for g in group if g not in chosen]
+        cost = sum(g[2] - g[1] + len(GAP) for g in group)
+        if group and (p[1] == 0 or points[p[:2]]) and cost <= room:
+            chosen += group
             room -= cost
     out = []
     for i, d in enumerate(docs):
@@ -64,6 +76,10 @@ def _excerpts(docs: list[dict], query: str, room: int) -> list[dict]:
         cut = last != len(d["text"])
         out.append(d | {"text": text + (GAP if cut else ""), "auszug": cut or GAP in text})
     return out
+
+
+def _positions(text: str, quote: str) -> list[int]:
+    return [m.start() for m in re.finditer(re.escape(quote), text)]
 
 
 def _trim_analyses(analyses: list[dict], query: str, room: int) -> list[dict]:
@@ -86,7 +102,8 @@ def _trim_analyses(analyses: list[dict], query: str, room: int) -> list[dict]:
     return out
 
 
-def fit(agent: str, instruction: str, data: dict, budget: int | None, query: str | None) -> tuple[str, str, bool]:
+def fit(agent: str, instruction: str, data: dict, budget: int | None, query: str | None,
+        quotes: list[str] = ()) -> tuple[str, str, bool]:
     """Liefert (system, user, gekürzt?). query=None heißt: nichts kürzen, der Anbieter lehnt Überlänge selbst ab."""
     system, user = build_prompt(agent, instruction, data)
     if budget is None or query is None or estimate_tokens(system + user) <= budget:
@@ -103,27 +120,30 @@ def fit(agent: str, instruction: str, data: dict, budget: int | None, query: str
     if not cut or room < (PASSAGE_CHARS + len(GAP)) * (len(cut) + 1):
         raise ProviderError("kontext_zu_gross", "Auftrag, Entwurf und Zwischenergebnisse sind zusammen zu lang für das Modell. "
                                                 "num_ctx erhöhen oder den Entwurf teilen.")
-    short = iter(_excerpts(cut, query, room))
+    short = iter(_excerpts(cut, query, quotes, room))
     system, user = build_prompt(agent, instruction, data | {"dokumente": [next(short) if d in cut else d for d in docs]})
     return system, user, True
 
 
 def analysis_sections(request: str, tasks: list[dict], docs: dict[str, dict], budget: int | None) -> list[dict]:
-    """Leere Liste, wenn jede Teilaufgabe am Stück passt. Sonst liest ANALYST jeden Abschnitt genau einmal."""
+    """Leere Liste, wenn jede Teilaufgabe am Stück passt. Sonst liest ANALYST jeden Quellenabschnitt genau einmal.
+
+    Entwürfe bleiben dann außen vor: Ein echtes Modell „bestätigte“ sie, ohne die Quelle zu sehen. Sie prüft VERIFIER."""
     def size(text_docs, task):
-        return len("".join(build_prompt("ANALYST", "analyse", {"auftrag": request, "teilaufgabe": task, "dokumente": text_docs})))
+        return len("".join(build_prompt("ANALYST", "analyse_abschnitt", {"auftrag": request, "teilaufgabe": task, "dokumente": text_docs})))
     if budget is None:
         return []
     total = budget * CHARS_PER_TOKEN
     if all(size([docs[x] for x in t["dokumente"]], {k: t[k] for k in ("titel", "auftrag")}) < total for t in tasks):
         return []
-    task = {"titel": "Analyse", "auftrag": " ".join(t["auftrag"] for t in tasks)[:1500]}
+    task = {"titel": "Analyse", "auftrag": "Sammle alle Angaben zu diesen Themen: " + "; ".join(t["titel"] for t in tasks)[:800]}
     longest = max((d | {"text": ""} for d in docs.values()), key=lambda d: len(d["name"]))
     room = min(SECTION_CHARS, total - size([longest], task) - OVERLAP_CHARS - 200)
     if room < 1000:
         raise ProviderError("kontext_zu_gross", "Der Auftrag ist zu lang für das Modell. num_ctx erhöhen oder Auftrag kürzen.")
     out = []
-    for label, d in docs.items():
+    sources = {x: d for x, d in docs.items() if d["role"] == "quelle"} or docs
+    for label, d in sources.items():
         parts = split(d["text"], room)
         out += [task | {"dokument": label, "start": max(0, a - OVERLAP_CHARS), "ende": b, "nr": n, "von": len(parts)}
                 for n, (a, b) in enumerate(parts, 1)]

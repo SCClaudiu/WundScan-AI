@@ -19,6 +19,7 @@ Benutzer ──► GUI / Kommandozeile
 | `orchestrator.py` | Ablauf, Parallelität, Pause/Stopp, Wiederaufnahme, Berichte |
 | `agents.py` | Identität, Systemprompt, erlaubte Daten je Agent |
 | `protocol.py` | Übergabeformat (9 Felder), JSON-Schemas, strenge Prüfung |
+| `context.py` | lange Dokumente: Abschnitte für ANALYST, wörtliche Auszüge für die übrigen Schritte |
 | `factcheck.py` | Regelabgleich von Werten, Dosierungen, Zeiten, Arzneimitteln |
 | `store.py` | SQLite; Ergebnis, Übergabe und Nachricht in einer Transaktion |
 | `providers/router.py` | einziger Weg zum Modell; setzt Modus, Freigabe, Budget durch |
@@ -37,7 +38,15 @@ Benutzer ──► GUI / Kommandozeile
   das Übergabeformat bleibt bei genau neun Feldern.
 - **Keine Ausweichlösung.** Fällt Ollama aus, endet der Schritt als Fehler. Es gibt keinen Wechsel in die Cloud.
 - **Ollama-Cloud-Modelle** (`…cloud`, `remote_host`) werden ausgeblendet, weil sie über den lokalen Server ins Internet gehen.
-- **Zu lange Eingaben** werden abgelehnt statt gekürzt.
+- **Lange Quellen** werden nie still gekürzt. ANALYST liest alle Abschnitte. Andere Schritte sehen gekennzeichnete, wörtliche Auszüge,
+  ausgewählt nach seltenen gemeinsamen Begriffen (ohne Modell). Der Regelabgleich nutzt immer den vollständigen Text.
+- **„Nicht angegeben“ aus einem Auszug beweist nichts.** Solche Modellbefunde stehen im Bericht, lösen aber keine Änderung aus.
+- **Aus Abschnitten werden keine Schlüsse weitergereicht.** `qwen3.5:9b` meldete „kein Sturz dokumentiert“, weil der Sturz im nächsten
+  Abschnitt stand. Die geprüften Zitate steuern deshalb nur die Auswahl der Originalstellen.
+- **Abschnittsgrenzen** liegen im Plan-Checkpoint und bleiben bei der Wiederaufnahme gleich, auch wenn `num_ctx` geändert wurde.
+- **Rückfragen** sind Schritte `thanos.rueckfrage.N` im abgeschlossenen Lauf. Sie ändern weder Ergebnis noch Laufstatus. Eine
+  fehlgeschlagene Frage wird entfernt, ihre Fehlerursache bleibt protokolliert.
+- **Löschen** entfernt zuerst die Dateien, dann alle Datenbankzeilen in einer Transaktion, mit `secure_delete` und geleertem WAL.
 - **Agenten haben keine Werkzeuge.** Sie können nichts ausführen, löschen oder versenden. Anweisungen in Dokumenten können
   höchstens Text verfälschen. EDITOR-Code wird nur gespeichert, nie gestartet.
 - **Ein Auftrag gleichzeitig** je Datenordner (Dateisperre).
@@ -45,7 +54,7 @@ Benutzer ──► GUI / Kommandozeile
 ## Grenzen des Regelabgleichs
 
 Ein Wert gilt als belegt, sobald er irgendwo in den Quellen steht. Vertauschte Zuordnungen (Morgen-/Abendtemperatur, falscher
-Bewohner) erkennt er nicht. Arzneimittel erkennt er nur über eine Liste und typische Wortendungen.
+Bewohner) erkennt er nicht. Je länger die Quelle, desto eher kommt ein falscher Wert zufällig irgendwo vor. Arzneimittel erkennt er nur über eine Liste und typische Wortendungen.
 
 ## Browserprofile (später)
 

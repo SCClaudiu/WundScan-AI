@@ -55,6 +55,19 @@ def test_long_source_runs_and_nothing_is_too_long(make, tmp_path):
     assert "nur mit wörtlichen Auszügen" in (orch.result_dir(rid) / "pruefbericht.md").read_text()
 
 
+def test_section_gaps_are_not_passed_on(make, tmp_path):
+    def model(r, b):
+        if r.kind == "analyse":
+            b["erkenntnisse"].append({"aussage": "Kein Sturz dokumentiert", "dokument": "D1", "zitat": "nicht angegeben"})
+        return b
+    sim = Scripted(model)
+    orch = make(simulated=sim)
+    orch.execute(long_run(orch, tmp_path))
+    assert not any("Kein Sturz" in r.user for r in sim.requests)
+    analyses = [r.user for r in sim.requests if r.kind == "analyse"]
+    assert all("NUR EINEN ABSCHNITT" in u and 'rolle="entwurf"' not in u for u in analyses)
+
+
 def test_short_documents_are_unchanged(make):
     from conftest import example_run
     sim = Scripted()
@@ -68,6 +81,9 @@ def test_short_documents_are_unchanged(make):
 def test_sections_survive_changed_context_size(make, tmp_path):
     fail = [True]
 
+    def short(r, b):        # der Simulator gibt sonst den ganzen Auszug als Ergebnis zurück
+        return b | {"ergebnis": SOURCE} if r.kind == "umsetzung" else b
+
     def flaky(r, b):
         return {} if fail[0] and r.kind == "analyse" and "Eintrag 400:" in r.user else b
     orch = make(simulated=Scripted(flaky))
@@ -77,8 +93,8 @@ def test_sections_survive_changed_context_size(make, tmp_path):
     fail[0] = False
     home = tmp_path / "home"
     orch.store.close()
-    again = make(simulated=(sim := Scripted()), home=home, num_ctx=12000)
-    assert again.execute(rid) in ("fertig", "pruefung_noetig")
+    again = make(simulated=(sim := Scripted(short)), home=home, num_ctx=12000)
+    assert again.execute(rid) in ("fertig", "pruefung_noetig"), again.store.rows("SELECT checkpoint, detail FROM errors")
     assert again.store.payload(rid, "thanos.plan")["abschnitte"] == plan
     assert 0 < sum(r.kind == "analyse" for r in sim.requests) < len(plan)
 
@@ -111,3 +127,16 @@ def test_findings_stay_readable_for_long_sources():
     from aether.factcheck import compare
     found = compare("Temperatur 41,9 °C", "\n".join(f"Temperatur {36 + i / 100:.2f} °C".replace(".", ",") for i in range(300)))
     assert len(found) < 30 and all(len(f["begruendung"]) < 300 for f in found)
+
+
+def test_excerpt_keeps_the_date_of_an_entry():
+    entry = "13.11.2026, 15:00 Uhr, Spätdienst\n" + "Unauffälliger Verlauf ohne Besonderheiten. " * 9 + "Dann Sturz im Badezimmer."
+    text = FILLER + "\n\n" + entry + "\n\n" + FILLER
+    [d] = context._excerpts([{"text": text}], "Sturz Badezimmer", [], 3000)
+    assert "Dann Sturz im Badezimmer." in d["text"] and "13.11.2026" in d["text"] and d["auszug"]
+
+
+def test_cited_passage_is_preferred():
+    text = FILLER + "\n\nXylophon spielt leise.\n\n" + FILLER
+    [d] = context._excerpts([{"text": text}], "Bewohnerin Angebot", ["Xylophon spielt leise."], 2500)
+    assert "Xylophon" in d["text"] and len(d["text"]) <= 2500

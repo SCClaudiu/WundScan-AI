@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aether"
-version = "0.1.0"
+version = "0.2.0"
 description = "Lokales Vier-Agenten-System (THANOS, ANALYST, VERIFIER, EDITOR)"
 requires-python = ">=3.11"
 dependencies = ["psutil>=5.9", "pypdf>=5.0"]
