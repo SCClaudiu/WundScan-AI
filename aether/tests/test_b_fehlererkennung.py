@@ -2,7 +2,7 @@
 import pytest
 from conftest import EXAMPLES, example_run
 
-from aether.factcheck import compare, extract_drugs, extract_values, quote_exists
+from aether.factcheck import compare, extract_drugs, extract_values, quote_exists, split_change_notes
 from aether.orchestrator import Orchestrator
 
 SOURCE = (EXAMPLES / "quelle.txt").read_text()
@@ -69,3 +69,37 @@ def test_model_findings_need_real_quotes():
     out = Orchestrator._check_findings([good, invented, same, mislabeled], DRAFT, SOURCE)
     assert [f["beleg_geprueft"] for f in out] == [True, False, True]
     assert quote_exists("„Zimmer  4“", SOURCE) and not quote_exists("Zimmer 5", SOURCE)
+
+
+# Wörtlich so von qwen3.5:9b angehängt
+NOTES = [
+    "### Änderungen\n\n| Bereich | Vorher |\n| :--- | :--- |\n| Körpertemperatur | 38,3 °C |",
+    "### Änderungen\n- Entfernung der unbelegten Angabe zur Anordnung eines Antibiotikums, da dies der Originalquelle widerspricht."]
+
+
+@pytest.mark.parametrize("notes", NOTES)
+def test_change_notes_with_false_values_are_split_off(notes):
+    assert split_change_notes(f"# Bericht\n\n39,3 °C\n\n---\n\n{notes}", SOURCE) == ("# Bericht\n\n39,3 °C", notes)
+
+
+@pytest.mark.parametrize("text", [
+    "# Bericht\n\n## Änderungen\nParacetamol 500 mg bleibt bestehen.",         # belegt: bleibt
+    "# Bericht\n\n## Änderungen\n38,3 °C\n\n## Verlauf\nmüde",               # mitten im Text: bleibt und wird beanstandet
+    "## Änderungen\n38,3 °C",                                                 # sonst bliebe nichts übrig
+    "# Bericht\nTemperatur 38,3 °C"])
+def test_nothing_else_is_removed(text):
+    assert split_change_notes(text, SOURCE) == (text, "")
+
+
+def test_split_notes_are_disclosed(make):
+    from conftest import Scripted
+
+    def editor(req, base):
+        if req.kind == "umsetzung":
+            base["ergebnis"] += "\n\n" + NOTES[1]
+        return base
+    orch = make(simulated=Scripted(editor))
+    rid = example_run(orch)
+    assert orch.execute(rid) == "fertig"
+    assert "Antibiotik" not in (orch.result_dir(rid) / "ergebnis.md").read_text()
+    assert "Automatisch aus dem Ergebnis abgetrennt" in (orch.result_dir(rid) / "pruefbericht.md").read_text()

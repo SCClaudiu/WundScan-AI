@@ -31,6 +31,8 @@ Benutzer ──► GUI / Kommandozeile
   offener Regelbefund „hoch“ verhindert die Freigabe, egal was das Modell sagt. Berichte nennen je Befund die Herkunft.
 - **Zitate werden nachgeschlagen.** Modellbefunde mit einem Zitat, das nicht im Text steht, werden markiert und lösen keine
   Korrektur aus.
+- **Änderungsabschnitte werden abgetrennt**, wenn sie unbelegte Angaben enthalten. `qwen3.5:9b` hängte sie trotz Verbot an. Der
+  abgetrennte Text steht vollständig im Prüfbericht.
 - **`checkpoint`** ist eine Kennung wie `editor.umsetzung.1`. Die vollständigen Agentendaten liegen dazu in `steps.payload`;
   das Übergabeformat bleibt bei genau neun Feldern.
 - **Keine Ausweichlösung.** Fällt Ollama aus, endet der Schritt als Fehler. Es gibt keinen Wechsel in die Cloud.

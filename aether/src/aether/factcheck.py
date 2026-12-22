@@ -144,6 +144,24 @@ def compare(text: str, sources: str) -> list[dict]:
     return found
 
 
+_META_HEADING = re.compile(r"^[ \t]*(?:#{1,6}[ \t]*|\*\*)(?:vorgenommene |durchgeführte )?(?:änderung(?:en|sprotokoll|shinweise)?|korrektur(?:en|hinweise|protokoll)?|"
+                           r"prüf(?:kommentare?|hinweise?|vermerke?))\b[^\n]*$", re.I | re.M)
+
+
+def split_change_notes(text: str, sources: str) -> tuple[str, str]:
+    """Trennt einen angehängten Abschnitt „Änderungen“ ab – nur wenn er selbst unbelegte Angaben enthält.
+
+    Echte Modelle hängen trotz Verbot solche Abschnitte an, in denen die Falschangaben weiterleben.
+    """
+    for m in _META_HEADING.finditer(text):
+        body, notes = text[:m.start()].rstrip(), text[m.start():]
+        later_heading = re.search(r"^[ \t]*#{1,6}[ \t]", notes[len(m[0]):], re.M)
+        wrong = any(f["schwere"] == "hoch" and f["art"] in ("unbelegt", "abweichung") for f in compare(notes, sources))
+        if body and not later_heading and wrong:
+            return re.sub(r"\n[ \t]*(?:-{3,}|\*{3,})$", "", body).rstrip(), notes.strip()
+    return text, ""
+
+
 def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[„“”\"'»«*]", "", text)).strip().casefold()
 

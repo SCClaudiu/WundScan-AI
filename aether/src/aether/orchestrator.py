@@ -170,7 +170,7 @@ class Orchestrator:
             else:
                 data = base | {"dokumente": docs, "analysen": shared, "befunde": todo}
             result = self._step(rid, e_cp, "EDITOR", "Ergebnis erstellen" if no == 0 else f"Korrektur {no}", "umsetzung",
-                                "korrektur" if previous else "umsetzung", data, docs, "VERIFIER", finish=self._finish_edit)
+                                "korrektur" if previous else "umsetzung", data, docs, "VERIFIER", finish=lambda p: self._finish_edit(p, sources))
 
             def finish_result(p, text=result["ergebnis"]):
                 rules = factcheck.compare(text, sources) if sources else []
@@ -296,7 +296,10 @@ class Orchestrator:
         return p
 
     @staticmethod
-    def _finish_edit(p: dict) -> dict:
+    def _finish_edit(p: dict, sources: str) -> dict:
+        p["abgetrennt"] = ""
+        if sources:
+            p["ergebnis"], p["abgetrennt"] = factcheck.split_change_notes(p["ergebnis"], sources)
         if not p["ergebnis"].strip():
             raise ProtocolError("$.ergebnis: leer")
         return p
@@ -374,6 +377,9 @@ class Orchestrator:
         findings("Befunde im Ausgangsmaterial", check["befunde"])
         lines += ["## Vorgenommene Änderungen (Angaben des EDITORS)", ""]
         lines += [f"- „{a['vorher']}“ → „{a['nachher']}“: {a['grund']}" for a in result["aenderungen"]] or ["Keine angegeben."]
+        if result["abgetrennt"]:
+            lines += ["", "Automatisch aus dem Ergebnis abgetrennt, weil der Abschnitt unbelegte Angaben enthielt:", "",
+                      *(f"> {ln}" for ln in result["abgetrennt"].splitlines())]
         lines.append("")
         findings("Verbleibende Befunde im Ergebnis", verdict["befunde"])
         lines += ["## Modellaufrufe", ""] + [f"- {u['checkpoint']}: {u['model']} ({u['kind']}), {u['tokens_in']}+{u['tokens_out']} Tokens, "

@@ -15,7 +15,7 @@ ollama pull qwen3.5:9b     # Empfehlung, ca. 6,6 GB
 
 | Modell | Datei ca. | Einschätzung für 24 GB |
 |---|---|---|
-| `qwen3.5:9b` | 6,6 GB | Empfohlener Standard (Annahme, in AETHER noch nicht getestet) |
+| `qwen3.5:9b` | 6,6 GB | Empfohlener Standard, mit AETHER unter Linux getestet |
 | `qwen3:8b` | 5,2 GB | etwas kleiner |
 | `qwen3:14b` | 9,3 GB | größer, dafür langsamer |
 | ab ca. 17 GB (27B und mehr) | 17+ GB | nicht empfohlen: zu wenig Reserve für macOS und Kontext |
