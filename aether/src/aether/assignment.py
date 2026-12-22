@@ -46,13 +46,13 @@ def _same_day(a: str, b: str) -> bool:
     return a[:6] == b[:6] and (a[6:] == b[6:] or not a[6:] or not b[6:])
 
 
+def _is_limit(text: str, raw: str) -> bool:
+    return all(LIMIT.search(text[max(0, m.start() - 40):m.start()]) for m in re.finditer(re.escape(raw), text))
+
+
 def _measured(text: str) -> dict[tuple[str, str], str]:
     """Messwerte ohne Grenzwerte und Bedingungen."""
-    out = {}
-    for key, raw in extract_values(text).items():
-        if key[0] in VITAL and any(not LIMIT.search(text[max(0, m.start() - 40):m.start()]) for m in re.finditer(re.escape(raw), text)):
-            out[key] = raw
-    return out
+    return {key: raw for key, raw in extract_values(text).items() if key[0] in VITAL and not _is_limit(text, raw)}
 
 
 def entries(doc: str, text: str) -> list[Entry]:
@@ -163,7 +163,8 @@ def _doses(text: str) -> dict[str, dict[tuple[str, str], str]]:
         for sentence in SENTENCE_RE.findall(line):
             drugs = [d for d in extract_drugs(sentence) if d not in DRUG_CLASSES]
             if len(drugs) == 1:
-                values = {k: r for k, r in extract_values(sentence).items() if k[0] in DOSE_UNITS}
+                # „maximal 3 g am Tag“ ist eine Tagesgrenze und keine Einzeldosis.
+                values = {k: r for k, r in extract_values(sentence).items() if k[0] in DOSE_UNITS and (k[0] != "g" or not _is_limit(sentence, r))}
                 out.setdefault(drugs[0], {}).update({k: r for k, r in values.items() if k not in out.get(drugs[0], {})})
     return out
 

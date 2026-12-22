@@ -161,3 +161,8 @@ def test_other_objections_are_not_excused_by_a_conflict():
     assert not about_conflict("Ibuprofen 400 mg fehlt", found)
     assert not about_conflict("Paracetamol 500 mg und 750 mg genannt", found)
     assert not about_conflict("Die Allergie fehlt", found)
+
+
+def test_daily_maximum_is_not_a_conflicting_dose():
+    assert conflicts([("D1", "Paracetamol 500 mg bei Schmerzen"), ("D2", "Paracetamol maximal 3 g am Tag")]) == []
+    assert len(conflicts([("D1", "Paracetamol 500 mg bei Schmerzen"), ("D2", "Paracetamol 1000 mg, maximal 3 g am Tag")])) == 1
