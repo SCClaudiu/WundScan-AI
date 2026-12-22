@@ -103,3 +103,13 @@ def test_split_notes_are_disclosed(make):
     assert orch.execute(rid) == "fertig"
     assert "Antibiotik" not in (orch.result_dir(rid) / "ergebnis.md").read_text()
     assert "Automatisch aus dem Ergebnis abgetrennt" in (orch.result_dir(rid) / "pruefbericht.md").read_text()
+
+
+def test_quote_with_gap_must_stay_within_one_entry():
+    from aether.factcheck import quote_exists
+    text = "16.11.2026, Nachtdienst\nSchläft ruhig.\n\n17.11.2026, Frühdienst\nIsst gut.\nAuf das Gesäß gerutscht."
+    assert quote_exists("17.11.2026, Frühdienst ... Auf das Gesäß gerutscht.", text)
+    assert quote_exists("17.11.2026 […] Gesäß gerutscht", text)
+    assert not quote_exists("16.11.2026, Nachtdienst ... Auf das Gesäß gerutscht.", text)
+    assert not quote_exists("Auf das Gesäß ... 17.11.2026", text)
+    assert not quote_exists("...", text)

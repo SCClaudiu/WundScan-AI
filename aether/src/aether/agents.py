@@ -84,8 +84,8 @@ INSTRUCTIONS = {
                  "Auftrag die Angabe verlangt oder eine Anordnung, ein Arzneimittel oder ein besonderes Ereignis fehlt. abschlussbericht: kurze, verständliche Zusammenfassung für den Benutzer.",
     "antwort": "Beantworte die FRAGE DES BENUTZERS zum abgeschlossenen Auftrag, kurz und verständlich, im Feld antwort. Stütze dich nur auf "
                "Dokumente, Ergebnis und Befunde. Belege jede Sachangabe unter belege (dokument = ID, zitat = wörtlich). Kennzeichne "
-               "Angaben, die nur im Entwurf stehen. Geben die Dokumente die Antwort nicht her, schreibe "
-               f"„{NOT_GIVEN}“ und was fehlt. Du kannst das Ergebnis hier nicht ändern: Wird eine Änderung gewünscht, sage, dass dafür ein "
+               "Angaben, die nur im Entwurf stehen: Sie sind nicht belegt. Geben die Quellen die Antwort nicht her, schreibe einen Satz mit "
+               f"„in den Quellen {NOT_GIVEN}“ und lasse belege leer. Du kannst das Ergebnis hier nicht ändern: Wird eine Änderung gewünscht, sage, dass dafür ein "
                "neuer Auftrag nötig ist.",
 }
 EXCERPT_NOTE = ("HINWEIS: Dokumente mit auszug=\"ja\" sind zu lang und nur in wörtlichen Auszügen enthalten. Fehlt dort eine Angabe, kann sie "

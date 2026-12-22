@@ -120,6 +120,9 @@ def fit(agent: str, instruction: str, data: dict, budget: int | None, query: str
     if not cut or room < (PASSAGE_CHARS + len(GAP)) * (len(cut) + 1):
         raise ProviderError("kontext_zu_gross", "Auftrag, Entwurf und Zwischenergebnisse sind zusammen zu lang für das Modell. "
                                                 "num_ctx erhöhen oder den Entwurf teilen.")
+    if instruction in ("pruefung_ergebnis", "abschluss"):
+        # Endprüfungen brauchen nur Stellen zum Ergebnis. Mit vielen Routineeinträgen übersah ein echtes Modell, was im Ergebnis stand.
+        room = min(room, max(3000, 3 * len(data["ergebnis"])))
     short = iter(_excerpts(cut, query, quotes, room))
     system, user = build_prompt(agent, instruction, data | {"dokumente": [next(short) if d in cut else d for d in docs]})
     return system, user, True

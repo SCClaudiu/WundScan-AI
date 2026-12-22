@@ -190,4 +190,12 @@ def same_text(a: str, b: str) -> bool:
 def quote_exists(quote: str, text: str) -> bool:
     """Prüft, ob ein vom Modell geliefertes Zitat wirklich im Text steht."""
     q = _norm(quote).strip(" .…")
-    return len(q) >= 3 and q in _norm(text)
+    if len(q) >= 3 and q in _norm(text):
+        return True
+    # Zitat mit Auslassung („A … B“): alle Teile in Reihenfolge, im selben Absatz und nah beieinander. Sonst ließe sich ein Datum mit
+    # einem Ereignis aus einem anderen Eintrag „belegen“.
+    parts = [p.strip(" .") for p in re.split(r"\[?\s*(?:\.{3}|…)\s*\]?", q)]
+    if len(parts) < 2 or any(len(p) < 3 for p in parts):
+        return False
+    pattern = ".{0,400}?".join(re.escape(p) for p in parts)
+    return any(re.search(pattern, _norm(block)) for block in re.split(r"\n\s*\n", text))

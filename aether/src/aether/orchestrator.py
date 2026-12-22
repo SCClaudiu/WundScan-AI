@@ -146,6 +146,7 @@ class Orchestrator:
         def finish(p: dict) -> dict:
             p["frage"] = question
             for b in p["belege"]:
+                b["rolle"] = labels[b["dokument"]]["role"] if b["dokument"] in labels else "unbekannt"
                 b["beleg_geprueft"] = b["dokument"] in labels and factcheck.quote_exists(b["zitat"], labels[b["dokument"]]["text"])
             def wrong(reference):
                 return [f["begruendung"] for f in factcheck.compare(p["antwort"], reference)
@@ -172,7 +173,7 @@ class Orchestrator:
     @staticmethod
     def format_answer(p: dict) -> str:
         lines = [p["antwort"], *(f"⚠ Achtung: {w}" for w in p["warnungen"])]
-        lines += [f"Beleg {b['dokument']}: „{b['zitat']}“" if b["beleg_geprueft"] else
+        lines += [f"Beleg {b['dokument']} ({b['rolle'].capitalize()}): „{b['zitat']}“" if b["beleg_geprueft"] else
                   f"⚠ Beleg nicht auffindbar ({b['dokument']}): „{b['zitat']}“" for b in p["belege"]]
         if p["auszug"]:
             lines.append("Hinweis: Das Modell sah von langen Dokumenten nur Auszüge.")
@@ -279,7 +280,7 @@ class Orchestrator:
                 return p
             verdict = self._step(rid, v_cp, "VERIFIER", "Ergebnis prüfen", "pruefung", "pruefung_ergebnis",
                                  base | {"dokumente": reference, "ergebnis": result["ergebnis"]}, docs, "THANOS", finish=finish_result,
-                                 query=result["ergebnis"], quotes=quotes)
+                                 query=result["ergebnis"])
             open_findings = [f for f in verdict["befunde"] if f["schwere"] == "hoch" and f["beleg_geprueft"]]
 
             def finish_audit(p, blocking=open_findings):
@@ -297,7 +298,7 @@ class Orchestrator:
                                        "befunde": open_findings}, docs,
                                lambda p, last=no == MAX_CORRECTIONS:
                                "Benutzer" if p["freigabe"] or last or p["nur_hinweise"] else "EDITOR", finish=finish_audit,
-                               query=result["ergebnis"], quotes=quotes)
+                               query=result["ergebnis"])
             if audit["freigabe"]:
                 self._decide_once(rid, f"Abschluss Runde {no}", "Freigabe")
                 self._write_results(rid)
