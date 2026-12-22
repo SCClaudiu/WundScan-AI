@@ -5,7 +5,10 @@ import http.client
 import ipaddress
 import json
 import threading
+import time
 from urllib.parse import urlsplit
+
+import psutil
 
 from .base import Cancelled, Completion, ProviderError, Request, estimate_tokens
 
@@ -13,6 +16,7 @@ from .base import Cancelled, Completion, ProviderError, Request, estimate_tokens
 PREFERRED = ("qwen3.5:9b", "qwen3:14b", "qwen3:8b", "gemma3:12b", "qwen3:4b")
 EMBEDDING_HINT = "embed"
 OUTPUT_RESERVE = 4096
+MIN_FREE_GB = 3.0
 
 
 def loopback(url: str) -> tuple[str, int]:
@@ -40,6 +44,7 @@ class OllamaProvider:
         self.num_ctx, self.max_model_gb, self.timeout_s = num_ctx, max_model_gb, timeout_s
         self._models: list[dict] | None = None
         self._lock = threading.Lock()
+        self._active = 0
 
     def _request(self, method: str, path: str, body: dict | None = None, timeout: float | None = None):
         # http.client ignoriert Proxy-Umgebungsvariablen; Weiterleitungen werden nicht verfolgt.
@@ -74,6 +79,20 @@ class OllamaProvider:
     def loaded(self) -> list[dict]:
         return self._get("/api/ps").get("models", [])
 
+    def _relieve(self) -> None:
+        """Entlädt das Modell, wenn der Arbeitsspeicher knapp wird und nichts rechnet; der nächste Aufruf lädt es neu.
+
+        Ollamas Modellserver hebt frühere Anfragen auf und wuchs im Test von 7 auf 14 GB, bis das System ihn beendete."""
+        if psutil.virtual_memory().available >= MIN_FREE_GB * 1e9:
+            return
+        for m in self.loaded():
+            conn, resp = self._request("POST", "/api/generate", {"model": m["name"], "keep_alive": 0}, timeout=30)
+            resp.read()
+            conn.close()
+        end = time.monotonic() + 20
+        while self.loaded() and time.monotonic() < end:
+            time.sleep(0.2)
+
     def resolve(self, wanted: str) -> dict:
         models = self.models()
         if wanted != "auto":
@@ -93,6 +112,17 @@ class OllamaProvider:
                                             f"Empfehlung: ollama pull {PREFERRED[0]}")
 
     def complete(self, model: str, request: Request) -> Completion:
+        with self._lock:
+            if self._active == 0:
+                self._relieve()
+            self._active += 1
+        try:
+            return self._complete(model, request)
+        finally:
+            with self._lock:
+                self._active -= 1
+
+    def _complete(self, model: str, request: Request) -> Completion:
         entry = self.resolve(model)
         need = estimate_tokens(request.system + request.user) + OUTPUT_RESERVE
         if need > self.num_ctx:

@@ -67,7 +67,7 @@ INSTRUCTIONS = {
                         "Messwerten, Arzneimitteln, Dosierungen oder Anordnungen. Ohne Fehler: leere Liste.",
     "umsetzung": "Erstelle das Endprodukt zum Auftrag im Feld ergebnis: vollständig, als Markdown oder Code, ohne Prüfkommentare, "
                  "Quellenhinweise oder Änderungstabelle. Falsche Angaben dürfen im Ergebnis gar nicht mehr vorkommen, auch nicht als "
-                 "„vorher“-Wert; Korrekturen gehören ausschließlich in das Feld aenderungen. Übernimm nur Angaben, die in den Quellen belegt sind. Behebe alle "
+                 "„vorher“-Wert; Korrekturen gehören ausschließlich in das Feld aenderungen. Gibt es einen Entwurf, behalte dessen Umfang und Aufbau bei. Übernimm nur Angaben, die in den Quellen belegt sind. Behebe alle "
                  "Befunde und dokumentiere jede Korrektur unter aenderungen (vorher, nachher, grund).",
     "korrektur": "Dein vorheriges Ergebnis wurde NICHT freigegeben. Gib das vollständige Ergebnis erneut aus, aber verändert: Jede unter "
                  "befunde genannte stelle muss verschwinden oder durch die Angabe aus der Quelle ersetzt sein. Lösche Änderungstabellen, "

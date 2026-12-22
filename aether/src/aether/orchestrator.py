@@ -204,6 +204,7 @@ class Orchestrator:
         # Endprüfungen sehen den fehlerhaften Entwurf nicht, sonst verwechseln Modelle ihn mit dem Ergebnis.
         reference = [d for d in docs if d["role"] == "quelle"] or docs
         base = {"auftrag": run["request"]}
+        scope = ["Umfang und Aufbau des Entwurfs sind gewollt: Fehlende Routineangaben, die schon im Entwurf fehlten, sind kein Mangel."]
 
         plan = self._step(rid, "thanos.plan", "THANOS", "Auftrag planen", "plan", "plan", base | {"dokumente": docs}, docs,
                           "ANALYST", finish=lambda p: self._finish_plan(p, labels, run["request"]), query=run["request"])
@@ -287,17 +288,23 @@ class Orchestrator:
                 p["offene_befunde"] = len(blocking)
                 if p["freigabe"]:
                     p["maengel"] = []
+                # Aus Auszügen lässt sich Vollständigkeit nicht beurteilen: Ein echtes Modell ließ deshalb ein richtiges Ergebnis
+                # um lückenhafte Datumslisten „ergänzen“. Solche Einwände gehen an den Benutzer, nicht an EDITOR.
+                p["nur_hinweise"] = p["auszug"] and not p["freigabe"] and not blocking
                 return p
             audit = self._step(rid, t_cp, "THANOS", "Abschlussprüfung (Auditor)", "abschluss", "abschluss",
-                               base | {"dokumente": reference, "pruefkriterien": plan["pruefkriterien"], "ergebnis": result["ergebnis"],
+                               base | {"dokumente": reference, "pruefkriterien": plan["pruefkriterien"] + (scope if drafts else []), "ergebnis": result["ergebnis"],
                                        "befunde": open_findings}, docs,
-                               lambda p, last=no == MAX_CORRECTIONS: "Benutzer" if p["freigabe"] or last else "EDITOR", finish=finish_audit,
+                               lambda p, last=no == MAX_CORRECTIONS:
+                               "Benutzer" if p["freigabe"] or last or p["nur_hinweise"] else "EDITOR", finish=finish_audit,
                                query=result["ergebnis"], quotes=quotes)
             if audit["freigabe"]:
                 self._decide_once(rid, f"Abschluss Runde {no}", "Freigabe")
                 self._write_results(rid)
                 return "fertig"
             self._decide_once(rid, f"Abschluss Runde {no}", "Keine Freigabe")
+            if audit.get("nur_hinweise"):
+                break
             previous = result
             todo = open_findings + [{"begruendung": m, "herkunft": "abschlusspruefung"} for m in audit["maengel"]]
         self._write_results(rid)
@@ -492,6 +499,9 @@ class Orchestrator:
 
         if note := self.scope_note(rid):
             lines += ["## Umfang der Prüfung", "", note, ""]
+
+        if audit["maengel"]:
+            lines += ["## Offene Einwände von THANOS", "", *(f"- {m}" for m in audit["maengel"]), ""]
 
         def findings(title: str, items: list[dict]) -> None:
             lines.extend([f"## {title}", ""])

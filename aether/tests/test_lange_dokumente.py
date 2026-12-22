@@ -146,3 +146,16 @@ def test_closest_source_value_is_listed_first():
     from aether.factcheck import compare
     found = compare("Temperatur 38,3 °C", "\n".join(f"Temperatur {v} °C" for v in "36,4 36,5 36,6 36,7 36,8 36,9 37,0 39,3".split()))
     assert found[0]["quelle"].startswith("39,3 °C; 37,0 °C")
+
+
+def test_completeness_objection_from_excerpts_goes_to_the_user(make, tmp_path):
+    def model(r, b):
+        if r.kind == "umsetzung":
+            return b | {"ergebnis": SOURCE}
+        return b | {"freigabe": False, "maengel": ["Singrunde fehlt"]} if r.kind == "abschluss" else b
+    sim = Scripted(model)
+    orch = make(simulated=sim)
+    rid = long_run(orch, tmp_path)
+    assert orch.execute(rid) == "pruefung_noetig"
+    assert sum(r.kind == "umsetzung" for r in sim.requests) == 1
+    assert "Singrunde fehlt" in (orch.result_dir(rid) / "pruefbericht.md").read_text()
