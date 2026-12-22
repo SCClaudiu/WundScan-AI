@@ -69,3 +69,18 @@ def test_cloud_dialog_defaults_to_no(window):
     dialog = CloudDialog(window, "EDITOR", "x", "text", 0.1)
     default = [b for b in dialog.findChildren(type(window.start_btn)) if b.isDefault()]
     assert [b.text() for b in default] == ["Ablehnen"]
+
+
+def test_question_and_delete(window):
+    assert not window.ask_btn.isEnabled()
+    window.input.setPlainText("Prüfe")
+    window._start()
+    window.pump(lambda: status(window) == "fertig" and window.ask_btn.isEnabled())
+    window.input.setPlainText("Warum?")
+    window.ask_btn.click()
+    assert not window.ask_btn.isEnabled() and not window.pause_btn.isEnabled() and not window.delete_btn.isEnabled()
+    window.pump(lambda: "Hier würde THANOS antworten" in window.chat.toPlainText() and window.ask_btn.isEnabled())
+    old = window.project_id
+    window.delete_current_project()
+    assert window.project_id != old and window.docs.rowCount() == 0 and window.run_id is None
+    assert "Warum?" not in window.chat.toPlainText()

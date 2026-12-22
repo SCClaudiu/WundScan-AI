@@ -33,7 +33,7 @@ AGENT_DEFS = {a.id: a for a in (
     Agent("THANOS", "Orchestrator", "#a78bfa",
           "Du bist THANOS, der Orchestrator und zentrale Ansprechpartner des AETHER-Systems. Du zerlegst Aufträge "
           "in Teilaufgaben und führst die Abschlussprüfung durch." + COMMON,
-          frozenset({"auftrag", "dokumente", "pruefkriterien", "ergebnis", "befunde"})),
+          frozenset({"auftrag", "dokumente", "pruefkriterien", "ergebnis", "befunde", "verlauf", "frage"})),
     Agent("ANALYST", "Analyse und Recherche", "#38bdf8",
           "Du bist ANALYST. Du extrahierst Informationen aus Dokumenten, erkennst Zusammenhänge und Widersprüche und "
           "belegst jede Erkenntnis mit Dokument-ID und wörtlichem Zitat." + COMMON,
@@ -73,7 +73,14 @@ INSTRUCTIONS = {
     "abschluss": "Führe als Auditor die Abschlussprüfung durch: Erfüllt das Ergebnis Auftrag und Prüfkriterien, sind alle Angaben belegt, "
                  "sind die gemeldeten Befunde behoben? freigabe=true nur, wenn keine wesentlichen Mängel bestehen; sonst unter maengel "
                  "nur Mängel nennen, die im Ergebnis JETZT noch vorhanden sind, keine bereits behobenen. abschlussbericht: kurze, verständliche Zusammenfassung für den Benutzer.",
+    "antwort": "Beantworte die FRAGE DES BENUTZERS zum abgeschlossenen Auftrag, kurz und verständlich, im Feld antwort. Stütze dich nur auf "
+               "Dokumente, Ergebnis und Befunde. Belege jede Sachangabe unter belege (dokument = ID, zitat = wörtlich). Kennzeichne "
+               "Angaben, die nur im Entwurf stehen. Geben die Dokumente die Antwort nicht her, schreibe "
+               f"„{NOT_GIVEN}“ und was fehlt. Du kannst das Ergebnis hier nicht ändern: Wird eine Änderung gewünscht, sage, dass dafür ein "
+               "neuer Auftrag nötig ist.",
 }
+EXCERPT_NOTE = ("HINWEIS: Dokumente mit auszug=\"ja\" sind zu lang und nur in wörtlichen Auszügen enthalten. Fehlt dort eine Angabe, kann sie "
+                "trotzdem im Dokument stehen. Schließe daraus nicht, dass sie falsch oder nicht angegeben ist.")
 
 
 def build_prompt(agent_id: str, instruction: str, data: dict) -> tuple[str, str]:
@@ -82,16 +89,24 @@ def build_prompt(agent_id: str, instruction: str, data: dict) -> tuple[str, str]
     if forbidden := set(data) - agent.access:
         raise PermissionError(f"{agent_id} darf nicht zugreifen auf: {sorted(forbidden)}")
     nonce = secrets.token_hex(4)    # verhindert, dass ein Dokument die Umrahmung selbst schließt
-    parts = []
+    parts, question = [], None
     for key, value in data.items():
         if key == "dokumente":
             for d in value:
                 name = d["name"].replace('"', "'").replace("\n", " ")
-                parts.append(f"<dokument-{nonce} id=\"{d['label']}\" rolle=\"{d['role']}\" name=\"{name}\">\n{d['text']}\n</dokument-{nonce}>")
+                extra = f" abschnitt=\"{d['abschnitt']}\"" if d.get("abschnitt") else ""
+                extra += " auszug=\"ja\"" if d.get("auszug") else ""
+                parts.append(f"<dokument-{nonce} id=\"{d['label']}\" rolle=\"{d['role']}\" name=\"{name}\"{extra}>\n{d['text']}\n</dokument-{nonce}>")
         elif key == "auftrag":
             parts.append(f"AUFTRAG DES BENUTZERS:\n{value}")
+        elif key == "frage":
+            question = value
         elif value:
             text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1)
             parts.append(f"<daten-{nonce} art=\"{key}\">\n{text}\n</daten-{nonce}>")
+    if any(d.get("auszug") for d in data.get("dokumente", [])):
+        parts.append(EXCERPT_NOTE)
+    if question:
+        parts.append(f"FRAGE DES BENUTZERS:\n{question}")
     parts.append(f"DEINE AUFGABE:\n{INSTRUCTIONS[instruction]}")
     return agent.system, "\n\n".join(parts)

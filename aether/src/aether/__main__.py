@@ -1,4 +1,4 @@
-"""Kommandozeile:  aether [gui|run|resume|status|check]"""
+"""Kommandozeile:  aether [gui|run|resume|frage|status|projekte|loeschen|check]"""
 from __future__ import annotations
 
 import argparse
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .config import MODES, Config
 from .documents import DocumentError
-from .orchestrator import FINAL, Orchestrator, RunBusy
+from .orchestrator import FINAL, Orchestrator, RunBusy, StepFailed
 from .providers import ProviderError, Router
 
 
@@ -44,6 +44,8 @@ def _execute(orch: Orchestrator, run_id: str) -> int:
         if status not in FINAL and status != "gestoppt":
             print(f"Ursache ({e['checkpoint']}): {e['detail']}")
     if status in FINAL:
+        if note := orch.scope_note(run_id):
+            print(f"Hinweis: {note}")
         print(f"Ergebnis: {orch.result_dir(run_id)}")
     else:
         print(f"Fortsetzen mit: aether resume {run_id}")
@@ -63,6 +65,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cloud-ok", action="store_true", help="gibt ALLE angegebenen Dokumente für HYBRID/CLOUD frei")
     p = sub.add_parser("resume", help="unterbrochenen Lauf fortsetzen (ohne Angabe: den neuesten)")
     p.add_argument("run_id", nargs="?")
+    p = sub.add_parser("frage", help="Rückfrage zu einem abgeschlossenen Lauf (ohne --lauf: zum neuesten)")
+    p.add_argument("frage")
+    p.add_argument("--lauf")
+    sub.add_parser("projekte", help="Projekte mit gespeicherten Dokumenten anzeigen")
+    p = sub.add_parser("loeschen", help="Projekt mit allen gespeicherten Texten und Ergebnissen löschen")
+    p.add_argument("projekt_id")
+    p.add_argument("--ja", action="store_true", help="ohne Rückfrage löschen")
     sub.add_parser("status", help="Läufe anzeigen")
     sub.add_parser("check", help="Ollama, Modelle und Arbeitsspeicher prüfen")
     args = parser.parse_args(argv)
@@ -91,6 +100,36 @@ def main(argv: list[str] | None = None) -> int:
                 print("Kein fortsetzbarer Lauf in diesem Modus.")
                 return 0
             return _execute(orch, run_id)
+        if args.cmd == "frage":
+            last = orch.store.one("SELECT id FROM runs WHERE mode=? AND status IN ('fertig','pruefung_noetig') ORDER BY rowid DESC LIMIT 1",
+                                  (config.mode,))
+            run_id = args.lauf or (last["id"] if last else None)
+            if not run_id:
+                raise ValueError("Kein abgeschlossener Lauf in diesem Modus.")
+            signal.signal(signal.SIGINT, lambda *_: orch.stop())
+            try:
+                answer = orch.ask(run_id, args.frage)
+            except StepFailed:
+                error = orch.store.one("SELECT detail FROM errors WHERE run_id=? ORDER BY id DESC LIMIT 1", (run_id,))
+                raise ValueError(error["detail"]) from None
+            print(orch.format_answer(answer) if answer else "Gestoppt.")
+            return 0 if answer else 1
+        if args.cmd == "projekte":
+            for r in orch.store.rows("SELECT p.*, (SELECT COUNT(*) FROM documents WHERE project_id=p.id) d, "
+                                     "(SELECT COUNT(*) FROM runs WHERE project_id=p.id) r FROM projects p ORDER BY rowid DESC"):
+                print(f"{r['id']}  {r['created_at'][:10]}  {r['d']} Dokumente, {r['r']} Läufe  {r['name']}")
+            return 0
+        if args.cmd == "loeschen":
+            project = orch.store.one("SELECT name FROM projects WHERE id=?", (args.projekt_id,))
+            if not project:
+                raise ValueError("Projekt nicht gefunden.")
+            if not args.ja and (not sys.stdin.isatty() or
+                                input(f"„{project['name']}“ mit allen Texten und Ergebnissen endgültig löschen? Tippe JA: ").strip() != "JA"):
+                print("Nicht gelöscht.")
+                return 1
+            orch.delete_project(args.projekt_id)
+            print("Gelöscht. Deine Originaldateien sind unverändert. Sicherungen (z. B. Time Machine) können noch Kopien enthalten.")
+            return 0
         if args.cmd == "status":
             orch.recover()
             for r in orch.store.rows("SELECT * FROM runs ORDER BY created_at DESC, rowid DESC LIMIT 20"):

@@ -63,6 +63,7 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute("PRAGMA foreign_keys=ON")
+        self._db.execute("PRAGMA secure_delete=ON")      # Gelöschtes wird in der Datei mit Nullen überschrieben
         version = self._db.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
             raise RuntimeError("Die Datenbank stammt von einer neueren AETHER-Version.")
@@ -124,6 +125,19 @@ class Store:
     def set_run_status(self, run_id: str, status: str) -> None:
         self._write(("UPDATE runs SET status=?, updated_at=? WHERE id=?", (status, now(), run_id)))
 
+    def delete_project(self, project_id: str) -> None:
+        """Löscht das Projekt mit allen Inhalten in einer Transaktion und leert danach das WAL-Protokoll."""
+        runs = "(SELECT id FROM runs WHERE project_id=?)"
+        self._write(*[(f"DELETE FROM {t} WHERE run_id IN {runs}", (project_id,))
+                      for t in ("usage", "errors", "decisions", "messages", "steps", "run_documents")],
+                    *[(f"DELETE FROM {t} WHERE project_id=?", (project_id,)) for t in ("messages", "runs", "documents")],
+                    ("DELETE FROM projects WHERE id=?", (project_id,)))
+        with self._lock:
+            busy = self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+        if busy:
+            raise RuntimeError("Projekt gelöscht, aber Reste stehen noch im Datenbankprotokoll. Bitte andere AETHER-Fenster schließen "
+                               "und AETHER neu starten.")
+
     # Schritte / Checkpoints
     def steps(self, run_id: str) -> list[dict[str, Any]]:
         return self.rows("SELECT * FROM steps WHERE run_id=? ORDER BY seq", (run_id,))
@@ -158,6 +172,9 @@ class Store:
     def reset_step(self, run_id: str, checkpoint: str) -> None:
         self._write(("UPDATE steps SET status='ausstehend', finished_at=NULL WHERE run_id=? AND checkpoint=?",
                      (run_id, checkpoint)))
+
+    def drop_step(self, run_id: str, checkpoint: str) -> None:
+        self._write(("DELETE FROM steps WHERE run_id=? AND checkpoint=?", (run_id, checkpoint)))
 
     def reset_unfinished(self, run_id: str) -> None:
         """Nach Abbruch: Alles, was nicht fertig ist, wird erneut eingeplant. Fertiges bleibt."""

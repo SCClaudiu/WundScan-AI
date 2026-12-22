@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
 from ..agents import AGENT_DEFS
 from ..config import AGENTS, MODES, Config
 from ..documents import SUFFIXES, DocumentError
-from ..orchestrator import FINAL, Orchestrator
+from ..orchestrator import FINAL, Orchestrator, RunBusy, StepFailed
 from ..providers import ProviderError, Router
 from ..resources import measure
 
@@ -56,6 +56,25 @@ class Worker(QThread):
             self.done.emit(self.orch.execute(self.run_id), "")
         except Exception as exc:
             self.done.emit("fehler", str(exc) if isinstance(exc, (ValueError, RuntimeError)) else type(exc).__name__)
+
+
+class AskWorker(QThread):
+    done = Signal(str)
+
+    def __init__(self, orch: Orchestrator, run_id: str, question: str):
+        super().__init__()
+        self.orch, self.run_id, self.question = orch, run_id, question
+
+    def run(self) -> None:
+        try:
+            answer = self.orch.ask(self.run_id, self.question)
+            text = self.orch.format_answer(answer) if answer else "Rückfrage gestoppt."
+        except StepFailed:
+            error = self.orch.store.one("SELECT detail FROM errors WHERE run_id=? ORDER BY id DESC LIMIT 1", (self.run_id,))
+            text = f"Rückfrage nicht beantwortet. {error['detail']}"
+        except Exception as exc:
+            text = f"Rückfrage nicht beantwortet. {exc if isinstance(exc, (ValueError, RuntimeError)) else type(exc).__name__}"
+        self.done.emit(text)
 
 
 class AgentCard(QFrame):
@@ -170,7 +189,7 @@ class MainWindow(QMainWindow):
         self.bridge = Bridge()
         self.bridge.event.connect(self._on_event)
         self.bridge.ask.connect(self._on_ask)
-        self.worker: Worker | None = None
+        self.worker: Worker | AskWorker | None = None
         self.run_id: str | None = None
         self.project_id: str | None = None
         self.doc_ids: list[str] = []
@@ -192,6 +211,8 @@ class MainWindow(QMainWindow):
         self.project = QComboBox()
         self.project.currentIndexChanged.connect(self._project_changed)
         new_project = QPushButton("+ Projekt", clicked=self._new_project)
+        self.delete_btn = QPushButton("Löschen …", clicked=self._delete_project)
+        self.delete_btn.setToolTip("Projekt mit allen gespeicherten Texten und Ergebnissen löschen")
         self.mode = QComboBox()
         self.mode.addItems(MODES)
         self.mode.setCurrentText(self.config.mode)
@@ -202,7 +223,7 @@ class MainWindow(QMainWindow):
         self.stop_btn = QPushButton("⏹ Stopp", clicked=self._stop)
         self.resume_btn = QPushButton("↻ Fortsetzen", clicked=self._resume)
         bar = QHBoxLayout()
-        for w in (QLabel("Projekt"), self.project, new_project, QLabel("Modus"), self.mode, self.models_btn):
+        for w in (QLabel("Projekt"), self.project, new_project, self.delete_btn, QLabel("Modus"), self.mode, self.models_btn):
             bar.addWidget(w)
         self.project.setMinimumWidth(220)
         bar.addStretch(1)
@@ -232,6 +253,9 @@ class MainWindow(QMainWindow):
         lay.addLayout(row)
         lay.addWidget(self.docs)
         lay.addWidget(self.input)
+        self.ask_btn = QPushButton("Rückfrage zum letzten Ergebnis stellen", clicked=self._ask_question)
+        self.ask_btn.setToolTip("THANOS beantwortet den eingegebenen Text als Frage zum Ergebnis. Das Ergebnis bleibt unverändert.")
+        lay.addWidget(self.ask_btn)
 
         self.cards = {a: AgentCard(a) for a in AGENTS}
         grid_w = QWidget()
@@ -294,6 +318,27 @@ class MainWindow(QMainWindow):
         name, ok = QInputDialog.getText(self, "Neues Projekt", "Projektname:")
         if ok and name.strip():
             self._load_projects(self.orch.store.create_project(name.strip()))
+
+    def _delete_project(self) -> None:
+        if self._busy():
+            return
+        box = QMessageBox(QMessageBox.Warning, "Projekt löschen", f"„{self.project.currentText()}“ endgültig löschen?\n\nGelöscht werden Chat, "
+                          "gespeicherte Dokumenttexte, Zwischenschritte und Ergebnisse. Deine Originaldateien bleiben erhalten. "
+                          "Sicherungen wie Time Machine können noch Kopien enthalten.", parent=self)
+        yes = box.addButton("Endgültig löschen", QMessageBox.DestructiveRole)
+        no = box.addButton("Abbrechen", QMessageBox.RejectRole)
+        box.setDefaultButton(no)
+        box.setEscapeButton(no)
+        box.exec()
+        if box.clickedButton() is yes:
+            self.delete_current_project()
+
+    def delete_current_project(self) -> None:
+        try:
+            self.orch.delete_project(self.project_id)
+        except (RunBusy, RuntimeError, OSError) as exc:
+            QMessageBox.warning(self, "Projekt löschen", str(exc))
+        self._load_projects()
 
     def _project_changed(self) -> None:
         self.project_id = self.project.currentData()
@@ -366,6 +411,18 @@ class MainWindow(QMainWindow):
         self.run_id = self.orch.create(text, self.doc_ids, self.project_id)
         self._launch()
 
+    def _ask_question(self) -> None:
+        text = self.input.toPlainText().strip()
+        if not text or not self.ask_btn.isEnabled():
+            return
+        self.input.clear()
+        self._say("Du", text)
+        self.worker = AskWorker(self.orch, self.run_id, text)
+        self.worker.done.connect(lambda answer: (self._refresh(), self._say("THANOS", answer)))
+        self.worker.finished.connect(self._buttons)
+        self.worker.start()
+        self._buttons()
+
     def _resume(self) -> None:
         if self._paused:
             self._paused = False
@@ -403,6 +460,8 @@ class MainWindow(QMainWindow):
             no = self.orch.best_round(self.run_id)
             audit = self.orch.store.payload(self.run_id, f"thanos.abschluss.{no}")
             text = f"{label}. {audit['abschlussbericht']}\n\nAbgelegt in: {self.orch.result_dir(self.run_id)}"
+            if note := self.orch.scope_note(self.run_id):
+                text += f"\n\nHinweis: {note}"
             if status == "pruefung_noetig":
                 text = "Nach drei Korrekturrunden bleiben Vorbehalte. Bitte prüfe den Bericht.\n\n" + text
             self.tabs.setCurrentWidget(self.result)
@@ -415,11 +474,12 @@ class MainWindow(QMainWindow):
     def _buttons(self) -> None:
         busy = self._busy()
         self.start_btn.setEnabled(not busy)
-        self.pause_btn.setEnabled(busy and not self._paused)
+        self.pause_btn.setEnabled(busy and not self._paused and isinstance(self.worker, Worker))
         self.stop_btn.setEnabled(busy)
         status = self.orch.store.run(self.run_id)["status"] if self.run_id else None
         self.resume_btn.setEnabled(self._paused if busy else status is not None and status not in FINAL)
-        for w in (self.project, self.mode, self.models_btn):
+        self.ask_btn.setEnabled(not busy and status in FINAL)
+        for w in (self.project, self.mode, self.models_btn, self.delete_btn):
             w.setEnabled(not busy)
 
     # --- Anzeige ---

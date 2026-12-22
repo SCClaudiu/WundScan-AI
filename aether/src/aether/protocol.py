@@ -81,6 +81,7 @@ SCHEMAS: dict[str, dict] = {
         summary=S, ergebnis=S, aenderungen=_arr(_obj(vorher=S, nachher=S, grund=S)),
         offene_punkte=_arr(S)),
     "abschluss": _obj(summary=S, freigabe=B, maengel=_arr(S), abschlussbericht=S),
+    "antwort": _obj(summary=S, antwort=S, belege=_arr(_obj(dokument=S, zitat=S))),
 }
 
 

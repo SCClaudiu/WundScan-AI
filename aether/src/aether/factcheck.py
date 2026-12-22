@@ -56,6 +56,9 @@ _WORDS = {"ein": "1", "zwei": "2", "drei": "3", "vier": "4", "fünf": "5", "sech
 SENTENCE_RE = re.compile(r"[^\n.!?;]+(?:[.](?=\d)[^\n.!?;]+|[.](?=\w\.)[^\n.!?;]*)*[.!?;]?")
 
 
+MAX_LISTED, MAX_MISSING = 6, 20      # lange Quellen: Befunde lesbar halten
+
+
 def _dec(num: str) -> Decimal:
     return Decimal(num.replace(",", "."))
 
@@ -113,6 +116,8 @@ def compare(text: str, sources: str) -> list[dict]:
         if unit == "Datum" and any(u == "Datum" and n[:6] == norm[:6] and "" in (n[6:], norm[6:]) for u, n in want):
             continue
         alternatives = [r for (u, n), r in want.items() if u == unit and (u, n) not in have]
+        if len(alternatives) > MAX_LISTED:
+            alternatives = [*alternatives[:MAX_LISTED], f"und {len(alternatives) - MAX_LISTED} weitere"]
         if alternatives:
             found.append(_finding("abweichung", "hoch", raw, "; ".join(alternatives),
                                   f"Der Wert „{raw}“ steht in keiner Quelle. Quelle nennt: {'; '.join(alternatives)}.",
@@ -137,10 +142,13 @@ def compare(text: str, sources: str) -> list[dict]:
         if name not in drugs and False in uses:
             found.append(_finding("fehlend", "hoch", NOT_GIVEN, uses[False],
                                   f"{name.capitalize()} steht in der Quelle, fehlt aber im Text.", "Angabe ergänzen."))
-    for (unit, norm), raw in want.items():
-        if (unit, norm) not in have and not any(raw in f["quelle"] for f in found):
-            found.append(_finding("fehlend", "niedrig", NOT_GIVEN, raw,
-                                  f"Die Angabe „{raw}“ aus der Quelle fehlt im Text.", "Prüfen, ob die Angabe nötig ist."))
+    missing = [raw for key, raw in want.items() if key not in have and not any(raw in f["quelle"] for f in found)]
+    for raw in missing[:MAX_MISSING]:
+        found.append(_finding("fehlend", "niedrig", NOT_GIVEN, raw,
+                              f"Die Angabe „{raw}“ aus der Quelle fehlt im Text.", "Prüfen, ob die Angabe nötig ist."))
+    if len(missing) > MAX_MISSING:
+        found.append(_finding("fehlend", "niedrig", NOT_GIVEN, missing[MAX_MISSING],
+                              f"{len(missing) - MAX_MISSING} weitere Angaben aus der Quelle fehlen im Text.", "Prüfen, ob sie nötig sind."))
     return found
 
 

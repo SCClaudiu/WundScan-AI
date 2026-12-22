@@ -45,5 +45,8 @@ class SimulatedProvider:
         if request.kind == "umsetzung":
             return {"summary": "[SIMULIERT] Quelltext übernommen.", "ergebnis": "\n\n".join(d[2] for d in sources) or "[SIMULIERT] Kein Dokument.",
                     "aenderungen": [], "offene_punkte": []}
+        if request.kind == "antwort":
+            return {"summary": "[SIMULIERT] Rückfrage beantwortet.", "antwort": "[SIMULIERT] Hier würde THANOS antworten.",
+                    "belege": [{"dokument": d[0], "zitat": next(ln for ln in d[2].splitlines() if ln.strip())} for d in docs[:1]]}
         return {"summary": "[SIMULIERT] Abschlussprüfung.", "freigabe": True, "maengel": [],
                 "abschlussbericht": "[SIMULIERT] Testlauf beendet."}

@@ -7,14 +7,14 @@ from __future__ import annotations
 
 import fcntl
 import json
+import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
-from . import export, factcheck
-from .agents import build_prompt
+from . import context, export, factcheck
 from .config import Config
 from .documents import guess_role, read_document
 from .protocol import NOT_GIVEN, SCHEMAS, Handover, ProtocolError, validate
@@ -85,6 +85,9 @@ class Orchestrator:
             with self._exclusive():
                 for r in self.store.rows("SELECT id FROM runs WHERE status IN ('laeuft','pausiert')"):
                     self.store.set_run_status(r["id"], "unterbrochen")
+                # Eine abgebrochene Rückfrage wird einfach neu gestellt; der fertige Lauf bleibt fertig.
+                for s in self.store.rows("SELECT run_id, checkpoint FROM steps WHERE checkpoint LIKE 'thanos.rueckfrage.%' AND status<>'fertig'"):
+                    self.store.drop_step(s["run_id"], s["checkpoint"])
         except RunBusy:
             pass
         return self.store.rows("SELECT * FROM runs WHERE status NOT IN ('fertig','pruefung_noetig') ORDER BY created_at DESC, rowid DESC")
@@ -118,6 +121,80 @@ class Orchestrator:
             self._set_status(run_id, status)
             return status
 
+    def ask(self, run_id: str, question: str) -> dict | None:
+        """Rückfrage zu einem abgeschlossenen Lauf. Ändert weder Ergebnis noch Laufstatus. None = gestoppt."""
+        run, question = self.store.run(run_id), question.strip()
+        if not question:
+            raise ValueError("Die Frage ist leer.")
+        if run["status"] not in FINAL:
+            raise ValueError("Rückfragen sind erst nach Abschluss des Auftrags möglich.")
+        if run["mode"] != self.config.mode:
+            raise ValueError(f"Dieser Auftrag gehört zum Modus {run['mode']}. Bitte zuerst dorthin wechseln.")
+        docs = self.store.run_documents(run_id)
+        labels = {d["label"]: d for d in docs}
+        sources = "\n".join(d["text"] for d in docs if d["role"] == "quelle")
+        everything = "\n".join(d["text"] for d in docs)
+        no = self.best_round(run_id)
+        result = self.store.payload(run_id, f"editor.umsetzung.{no}")["ergebnis"]
+        findings = [{k: f[k] for k in ("art", "schwere", "stelle", "quelle", "begruendung")} | {"betrifft": where}
+                    for where, cp in (("Ausgangsmaterial", "verifier.pruefung"), ("Ergebnis", f"verifier.ergebnis.{no}"))
+                    for f in self.store.payload(run_id, cp)["befunde"] if f["beleg_geprueft"] and f["schwere"] != "niedrig"]
+        earlier = [json.loads(s["payload"]) for s in self.store.steps(run_id)
+                   if s["checkpoint"].startswith("thanos.rueckfrage.") and s["status"] == "fertig"]
+        history = [{"frage": p["frage"], "antwort": p["antwort"]} for p in earlier[-3:]]
+
+        def finish(p: dict) -> dict:
+            p["frage"] = question
+            for b in p["belege"]:
+                b["beleg_geprueft"] = b["dokument"] in labels and factcheck.quote_exists(b["zitat"], labels[b["dokument"]]["text"])
+            def wrong(reference):
+                return [f["begruendung"] for f in factcheck.compare(p["antwort"], reference)
+                        if f["schwere"] == "hoch" and f["art"] in ("unbelegt", "abweichung")]
+            unknown = wrong(everything) if sources else []
+            p["warnungen"] = [w + ("" if w in unknown else " Die Angabe kommt nur im Entwurf vor.") for w in (wrong(sources) if sources else [])]
+            return p
+        cp = f"thanos.rueckfrage.{len(earlier) + 1}"
+        with self._exclusive():
+            self._stop.clear()
+            self._go.set()
+            self.store.drop_step(run_id, cp)
+            try:
+                return self._step(run_id, cp, "THANOS", "Rückfrage beantworten", "antwort", "antwort",
+                                  {"auftrag": run["request"], "dokumente": docs, "ergebnis": result, "befunde": findings, "verlauf": history,
+                                   "frage": question}, docs, "Benutzer", finish=finish, query=f"{question}\n{question}\n{result[:2000]}")
+            except Cancelled:
+                return None
+            finally:
+                if self.store.payload(run_id, cp) is None:
+                    self.store.drop_step(run_id, cp)     # Fehlerursache bleibt in der Fehlertabelle
+                self._changed(run_id)
+
+    @staticmethod
+    def format_answer(p: dict) -> str:
+        lines = [p["antwort"], *(f"⚠ Achtung: {w}" for w in p["warnungen"])]
+        lines += [f"Beleg {b['dokument']}: „{b['zitat']}“" if b["beleg_geprueft"] else
+                  f"⚠ Beleg nicht auffindbar ({b['dokument']}): „{b['zitat']}“" for b in p["belege"]]
+        if p["auszug"]:
+            lines.append("Hinweis: Das Modell sah von langen Dokumenten nur Auszüge.")
+        return "\n".join(lines)
+
+    def delete_project(self, project_id: str) -> None:
+        """Löscht Texte, Läufe, Chat und Ergebnisdateien. Die eingelesenen Originaldateien bleiben unberührt."""
+        if not self.store.one("SELECT 1 FROM projects WHERE id=?", (project_id,)):
+            raise ValueError("Projekt nicht gefunden.")
+        with self._exclusive():
+            runs = [r["id"] for r in self.store.rows("SELECT id FROM runs WHERE project_id=?", (project_id,))]
+            # Dateien zuerst: Nach einem Abbruch ist das Projekt noch sichtbar und kann erneut gelöscht werden.
+            for rid in runs:
+                if self.result_dir(rid).exists():
+                    shutil.rmtree(self.result_dir(rid))
+            try:
+                if json.loads(self.config.dashboard_path.read_text(encoding="utf-8"))["run"]["run_id"] in runs:
+                    self.config.dashboard_path.unlink()
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            self.store.delete_project(project_id)
+
     def _flow(self, run: dict) -> str:
         rid = run["id"]
         docs = self.store.run_documents(rid)
@@ -129,12 +206,18 @@ class Orchestrator:
         base = {"auftrag": run["request"]}
 
         plan = self._step(rid, "thanos.plan", "THANOS", "Auftrag planen", "plan", "plan", base | {"dokumente": docs}, docs,
-                          "ANALYST", finish=lambda p: self._finish_plan(p, labels))
+                          "ANALYST", finish=lambda p: self._finish_plan(p, labels, run["request"]), query=run["request"])
         jobs = []
-        for i, sub in enumerate(plan["teilaufgaben"], 1):
+        # Die Abschnittsgrenzen stehen im Plan-Checkpoint: Ein geändertes num_ctx verschiebt sie bei der Wiederaufnahme nicht.
+        for i, sub in enumerate(plan.get("abschnitte") or plan["teilaufgaben"], 1):
+            if "start" in sub:
+                d, nr = labels[sub["dokument"]], f"{sub['nr']} von {sub['von']}"
+                own = [d | {"text": d["text"][sub["start"]:sub["ende"]], "abschnitt": nr}]
+                sub = sub | {"titel": f"{sub['titel']} {sub['dokument']}, Abschnitt {nr}"}
+            else:
+                own = [labels[x] for x in sub["dokumente"]]
             cp = f"analyst.analyse.{i}"
             self._plan_step(rid, cp, "ANALYST", sub["titel"])
-            own = [labels[x] for x in sub["dokumente"]]
             jobs.append((cp, sub, own))
         self._plan_step(rid, "verifier.pruefung", "VERIFIER", "Quellen und Entwurf prüfen")
         for cp, agent, title in self._round_steps(0):
@@ -148,14 +231,17 @@ class Orchestrator:
                               finish=lambda p: self._finish_analysis(p, labels))
         analyses = self._parallel(analyse, jobs)
         shared = [{k: a[k] for k in ("erkenntnisse", "widersprueche", "offene_fragen", "loesungsansatz")} for a in analyses]
+        # Suchbegriffe für Auszüge aus langen Quellen
+        quotes = "\n".join(e["zitat"] for a in analyses for e in a["erkenntnisse"] if e["beleg_geprueft"])
+        topic = "\n".join([run["request"], *(d["text"] for d in drafts)])
 
         def finish_check(p):
             rules = [f | {"dokument": d["label"]} for d in drafts for f in factcheck.compare(d["text"], sources)] if sources else []
             everything = "\n".join(d["text"] for d in docs) + "\n" + json.dumps(shared, ensure_ascii=False)
-            p["befunde"] = rules + self._check_findings(p["befunde"], everything, sources)
+            p["befunde"] = rules + self._check_findings(p["befunde"], everything, sources, p["auszug"])
             return p
         check = self._step(rid, "verifier.pruefung", "VERIFIER", "Quellen und Entwurf prüfen", "pruefung", "pruefung_entwurf",
-                           base | {"dokumente": docs, "analysen": shared}, docs, "EDITOR", finish=finish_check)
+                           base | {"dokumente": docs, "analysen": shared}, docs, "EDITOR", finish=finish_check, query=topic if drafts else topic + quotes)
         # Unwichtige „fehlend“-Hinweise nicht an EDITOR geben, sie verleiten zu Ballast.
         todo = [f for f in check["befunde"] if f["schwere"] != "niedrig" and f["beleg_geprueft"]]
 
@@ -170,14 +256,17 @@ class Orchestrator:
             else:
                 data = base | {"dokumente": docs, "analysen": shared, "befunde": todo}
             result = self._step(rid, e_cp, "EDITOR", "Ergebnis erstellen" if no == 0 else f"Korrektur {no}", "umsetzung",
-                                "korrektur" if previous else "umsetzung", data, docs, "VERIFIER", finish=lambda p: self._finish_edit(p, sources))
+                                "korrektur" if previous else "umsetzung", data, docs, "VERIFIER", finish=lambda p: self._finish_edit(p, sources),
+                                query="\n".join([previous["ergebnis"] if previous else topic if drafts else topic + quotes,
+                                                 *(str(f.get(k, "")) for f in todo for k in ("stelle", "quelle", "begruendung"))]))
 
             def finish_result(p, text=result["ergebnis"]):
                 rules = factcheck.compare(text, sources) if sources else []
-                p["befunde"] = rules + self._check_findings(p["befunde"], text, sources)
+                p["befunde"] = rules + self._check_findings(p["befunde"], text, sources, p["auszug"])
                 return p
             verdict = self._step(rid, v_cp, "VERIFIER", "Ergebnis prüfen", "pruefung", "pruefung_ergebnis",
-                                 base | {"dokumente": reference, "ergebnis": result["ergebnis"]}, docs, "THANOS", finish=finish_result)
+                                 base | {"dokumente": reference, "ergebnis": result["ergebnis"]}, docs, "THANOS", finish=finish_result,
+                                 query=result["ergebnis"])
             open_findings = [f for f in verdict["befunde"] if f["schwere"] == "hoch" and f["beleg_geprueft"]]
 
             def finish_audit(p, blocking=open_findings):
@@ -190,7 +279,8 @@ class Orchestrator:
             audit = self._step(rid, t_cp, "THANOS", "Abschlussprüfung (Auditor)", "abschluss", "abschluss",
                                base | {"dokumente": reference, "pruefkriterien": plan["pruefkriterien"], "ergebnis": result["ergebnis"],
                                        "befunde": open_findings}, docs,
-                               lambda p, last=no == MAX_CORRECTIONS: "Benutzer" if p["freigabe"] or last else "EDITOR", finish=finish_audit)
+                               lambda p, last=no == MAX_CORRECTIONS: "Benutzer" if p["freigabe"] or last else "EDITOR", finish=finish_audit,
+                               query=result["ergebnis"])
             if audit["freigabe"]:
                 self._decide_once(rid, f"Abschluss Runde {no}", "Freigabe")
                 self._write_results(rid)
@@ -218,17 +308,17 @@ class Orchestrator:
 
     # --- Einzelschritt -----------------------------------------------------
     def _step(self, rid: str, cp: str, agent: str, title: str, kind: str, instruction: str, data: dict, docs: list[dict],
-              recipient: str | Callable[[dict], str], finish: Callable[[dict], dict]) -> dict:
+              recipient: str | Callable[[dict], str], finish: Callable[[dict], dict], query: str | None = None) -> dict:
         if (saved := self.store.payload(rid, cp)) is not None:
             self._emit(rid, "uebersprungen", agent, cp)
             return saved
         self._plan_step(rid, cp, agent, title)
         self._gate(rid)
         run = self.store.run(rid)
-        system, user = build_prompt(agent, instruction, data)
         error: ProviderError | None = None
         for attempt in range(MAX_ATTEMPTS):
             try:
+                system, user, cut = context.fit(agent, instruction, data, self.router.input_budget(agent), query)
                 label = self.router.label(agent)
                 self.store.start_step(rid, cp, label, label.startswith("simuliert"))
                 self._changed(rid, agent, cp)
@@ -242,6 +332,7 @@ class Orchestrator:
                 try:
                     payload = json.loads(answer.text)
                     validate(payload, SCHEMAS[kind])
+                    payload["auszug"] = cut
                     payload = finish(payload)
                 except (json.JSONDecodeError, ProtocolError) as exc:
                     detail = str(exc) if isinstance(exc, ProtocolError) else "Antwort ist kein gültiges JSON."
@@ -276,8 +367,8 @@ class Orchestrator:
             raise Cancelled
 
     # --- Nachbearbeitung der Modellantworten (deterministisch) -------------
-    @staticmethod
-    def _finish_plan(p: dict, labels: dict) -> dict:
+    def _finish_plan(self, p: dict, labels: dict, request: str) -> dict:
+        context.check_drafts(list(labels.values()), [self.router.input_budget(a) for a in ("VERIFIER", "EDITOR")])
         subs = p["teilaufgaben"][:MAX_SUBTASKS] or [{"titel": "Analyse", "auftrag": "Auftrag analysieren", "dokumente": []}]
         for s in subs:
             s["dokumente"] = [x for x in dict.fromkeys(s["dokumente"]) if x in labels]
@@ -286,6 +377,7 @@ class Orchestrator:
         if len(subs) > 1 and labels:
             subs = [s for s in subs if s["dokumente"]]
         p["teilaufgaben"] = subs
+        p["abschnitte"] = context.analysis_sections(request, subs, labels, self.router.input_budget("ANALYST"))
         return p
 
     @staticmethod
@@ -305,8 +397,10 @@ class Orchestrator:
         return p
 
     @staticmethod
-    def _check_findings(findings: list[dict], text: str, sources: str) -> list[dict]:
-        """Modellbefunde zählen nur, wenn ihre Zitate wirklich existieren."""
+    def _check_findings(findings: list[dict], text: str, sources: str, excerpt: bool = False) -> list[dict]:
+        """Modellbefunde zählen nur, wenn ihre Zitate wirklich existieren.
+
+        Sah das Modell nur einen Auszug, ist sein „nicht angegeben“ kein Beleg: Der Befund wird gemeldet, löst aber nichts aus."""
         out = []
         for f in findings:
             if f["stelle"].strip() == f["quelle"].strip():
@@ -315,7 +409,8 @@ class Orchestrator:
             source_ok = factcheck.quote_exists(f["quelle"], sources) if sources else missing
             place_ok = factcheck.quote_exists(f["stelle"], text)
             ok = (place_ok and (missing or source_ok)) or (f["art"] == "fehlend" and source_ok and not missing)
-            out.append(f | {"herkunft": "modell", "beleg_geprueft": bool(ok)})
+            only_excerpt = excerpt and missing and place_ok
+            out.append(f | {"herkunft": "modell", "beleg_geprueft": bool(ok and not only_excerpt), "nur_auszug": only_excerpt})
         return out
 
     @staticmethod
@@ -328,6 +423,8 @@ class Orchestrator:
             return list(p["aenderungen"])
         if kind == "plan":
             return [{"teilaufgabe": s["titel"], "dokumente": s["dokumente"]} for s in p["teilaufgaben"]]
+        if kind == "antwort":
+            return list(p["belege"])
         return [{"freigabe": p["freigabe"], "offene_befunde": p["offene_befunde"]}]
 
     @staticmethod
@@ -336,6 +433,8 @@ class Orchestrator:
             return [f["begruendung"] for f in p["befunde"] if f["schwere"] == "hoch" and f["beleg_geprueft"]]
         if kind == "abschluss":
             return [] if p["freigabe"] else (p["maengel"] or ["Offene Prüfbefunde"])
+        if kind == "antwort":
+            return list(p["warnungen"])
         return list({"analyse": p.get("offene_fragen"), "umsetzung": p.get("offene_punkte"), "plan": p.get("offene_fragen")}[kind] or [])
 
     # --- Ergebnis ----------------------------------------------------------
@@ -346,6 +445,18 @@ class Orchestrator:
             if audit := self.store.payload(rid, f"thanos.abschluss.{no}"):
                 rounds.append((not audit["freigabe"], audit["offene_befunde"], -no))
         return -min(rounds)[2] if rounds else None
+
+    def scope_note(self, rid: str) -> str:
+        """Leer, wenn alle Agenten den vollständigen Text gesehen haben."""
+        payloads = [json.loads(s["payload"]) for s in self.store.steps(rid)
+                    if s["payload"] and not s["checkpoint"].startswith("thanos.rueckfrage.")]
+        parts = [n for p in payloads if (n := len(p.get("abschnitte", [])))]
+        if not parts and not any(p.get("auszug") for p in payloads):
+            return ""
+        read = f"ANALYST hat alles in {parts[0]} Abschnitten gelesen. " if parts else ""
+        return (f"Die Dokumente sind zu lang, um sie dem Modell am Stück zu geben. {read}Andere Schritte arbeiteten zum Teil nur mit "
+                "wörtlichen Auszügen und können etwas übersehen haben. Der Regelabgleich lief über den vollständigen Text, ist bei langen "
+                "Quellen aber schwächer: Ein falscher Wert fällt nicht auf, wenn er irgendwo anders in der Quelle vorkommt.")
 
     def result_dir(self, rid: str) -> Path:
         return self.config.home / "ergebnisse" / rid
@@ -366,12 +477,17 @@ class Orchestrator:
         if audit["modell_freigabe"] and not audit["freigabe"]:
             lines += ["> **Achtung:** Das Modell hätte freigegeben, die Befundprüfung hat das verhindert. Der Text oben ist insoweit falsch.", ""]
 
+        if note := self.scope_note(rid):
+            lines += ["## Umfang der Prüfung", "", note, ""]
+
         def findings(title: str, items: list[dict]) -> None:
             lines.extend([f"## {title}", ""])
             if not items:
                 lines.append("Keine Befunde.")
             for f in items:
-                tag = {"regel": "Regelabgleich", "modell": "Modell"}[f["herkunft"]] + ("" if f["beleg_geprueft"] else ", **Zitat nicht auffindbar**")
+                tag = {"regel": "Regelabgleich", "modell": "Modell"}[f["herkunft"]] + (
+                    "" if f["beleg_geprueft"] else ", **Modell sah nur einen Auszug – bitte selbst prüfen**" if f.get("nur_auszug") else
+                    ", **Zitat nicht auffindbar**")
                 lines.append(f"- **{f['art']} / {f['schwere']}** ({tag}): {f['begruendung']}\n  - Stelle: {f['stelle']}\n  - Quelle: {f['quelle']}")
             lines.append("")
         findings("Befunde im Ausgangsmaterial", check["befunde"])

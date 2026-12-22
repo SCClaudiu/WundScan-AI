@@ -6,7 +6,7 @@ from typing import Callable
 
 from ..config import Config
 from .base import CloudBlocked, Completion, Request, estimate_tokens
-from .ollama import OllamaProvider
+from .ollama import OUTPUT_RESERVE, OllamaProvider
 from .simulated import SimulatedProvider
 
 # approve(agent, modell, vollständiger zu sendender Text, Kostenobergrenze) -> bool
@@ -44,6 +44,10 @@ class Router:
         if vendor == "ollama":
             model = self.ollama.resolve(model)["name"]
         return f"{vendor}:{model}"
+
+    def input_budget(self, agent: str) -> int | None:
+        """Höchste Eingabelänge in Tokens; None = keine eigene Grenze (Cloud). TEST verhält sich wie lokal."""
+        return self.config.num_ctx - OUTPUT_RESERVE if self.target(agent)[0] in ("ollama", "simuliert") else None
 
     def complete(self, request: Request, documents: list[dict], spent: Callable[[], float],
                  record: Callable[[Completion], None], decide: Callable[[str], None]) -> Completion:
