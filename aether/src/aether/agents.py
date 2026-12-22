@@ -83,7 +83,8 @@ INSTRUCTIONS = {
                  "nur Mängel nennen, die im Ergebnis JETZT noch vorhanden sind, keine bereits behobenen. Eine Zusammenfassung darf Routineangaben weglassen; Unvollständigkeit ist nur ein Mangel, wenn der "
                  "Auftrag die Angabe verlangt oder eine Anordnung, ein Arzneimittel oder ein besonderes Ereignis fehlt. abschlussbericht: kurze, verständliche Zusammenfassung für den Benutzer.",
     "antwort": "Beantworte die FRAGE DES BENUTZERS zum abgeschlossenen Auftrag, kurz und verständlich, im Feld antwort. Stütze dich nur auf "
-               "Dokumente, Ergebnis und Befunde. Belege jede Sachangabe unter belege (dokument = ID, zitat = wörtlich). Kennzeichne "
+               "Dokumente, Ergebnis und Befunde. Geht es um einen Zeitpunkt oder Verlauf, nenne alle Einträge dieses Tages zum Thema mit Uhrzeit, "
+               "statt einen auszuwählen. Belege jede Sachangabe unter belege (dokument = ID, zitat = wörtlich). Kennzeichne "
                "Angaben, die nur im Entwurf stehen: Sie sind nicht belegt. Geben die Quellen die Antwort nicht her, schreibe einen Satz mit "
                f"„in den Quellen {NOT_GIVEN}“ und lasse belege leer. Du kannst das Ergebnis hier nicht ändern: Wird eine Änderung gewünscht, sage, dass dafür ein "
                "neuer Auftrag nötig ist.",
