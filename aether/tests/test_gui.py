@@ -47,10 +47,11 @@ def test_full_run_with_pause(window):
     assert window.resume_btn.isEnabled()
     window._resume()
     window.pump(lambda: not window._busy() and "39,3" in window.result.toPlainText())
+    window.pump(window.start_btn.isEnabled)      # Abschlusssignal kommt nach dem Threadende an
     assert "38,3 °C" in window.report.toPlainText()
     assert window.progress.value() == window.progress.maximum() == 7
     assert all("Fertig" in c.state.text() for c in window.cards.values())
-    assert window.start_btn.isEnabled() and not window.resume_btn.isEnabled()
+    assert not window.resume_btn.isEnabled()
 
 
 def test_stop_and_resume(window):

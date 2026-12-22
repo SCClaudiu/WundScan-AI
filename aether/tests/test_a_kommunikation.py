@@ -43,6 +43,7 @@ def test_loop_is_limited_to_three_corrections(make):
     rid = example_run(orch)
     assert orch.execute(rid) == "pruefung_noetig"
     assert sum(r.kind == "umsetzung" for r in sim.requests) == 1 + MAX_CORRECTIONS == 4
+    assert "Das Modell hätte freigegeben" in (orch.result_dir(rid) / "pruefbericht.md").read_text()
     assert "Freigabe: **nein" in (orch.result_dir(rid) / "pruefbericht.md").read_text()
 
 
@@ -59,6 +60,7 @@ def test_correction_round_fixes_result(make):
     rid = example_run(orch)
     assert orch.execute(rid) == "fertig"
     assert len(calls) == 2 and "steht in keiner Quelle" in calls[1]
+    assert "NICHT freigegeben" in calls[1] and "Zusätzlich wurde ein Antibiotikum" not in calls[1]
 
 
 def test_context_is_separated():

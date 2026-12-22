@@ -64,6 +64,8 @@ def test_model_findings_need_real_quotes():
     good = base | {"stelle": "38,3 °C", "quelle": "39,3 °C"}
     invented = base | {"stelle": "41 °C", "quelle": "39,3 °C"}
     same = base | {"stelle": "Zimmer 4", "quelle": "Zimmer 4"}
-    out = Orchestrator._check_findings([good, invented, same], DRAFT, SOURCE)
-    assert [f["beleg_geprueft"] for f in out] == [True, False]
+    # So gemeldet von qwen3.5:9b: falsche Art, aber richtige Stelle
+    mislabeled = base | {"art": "fehlend", "stelle": "Zusätzlich wurde ein Antibiotikum angeordnet.", "quelle": "nicht angegeben"}
+    out = Orchestrator._check_findings([good, invented, same, mislabeled], DRAFT, SOURCE)
+    assert [f["beleg_geprueft"] for f in out] == [True, False, True]
     assert quote_exists("„Zimmer  4“", SOURCE) and not quote_exists("Zimmer 5", SOURCE)

@@ -164,11 +164,13 @@ class Orchestrator:
             e_cp, v_cp, t_cp = (s[0] for s in self._round_steps(no))
             for cp, agent, title in self._round_steps(no):
                 self._plan_step(rid, cp, agent, title)
-            data = base | {"dokumente": docs, "analysen": shared, "befunde": todo}
             if previous:
-                data["vorheriges_ergebnis"] = previous["ergebnis"]
-            result = self._step(rid, e_cp, "EDITOR", "Ergebnis erstellen" if no == 0 else f"Korrektur {no}", "umsetzung", "umsetzung",
-                                data, docs, "VERIFIER", finish=self._finish_edit)
+                # Eigene Anweisung und ohne Entwurf: Sonst schrieb ein echtes Modell sein Ergebnis dreimal unverändert ab.
+                data = base | {"dokumente": reference, "befunde": todo, "vorheriges_ergebnis": previous["ergebnis"]}
+            else:
+                data = base | {"dokumente": docs, "analysen": shared, "befunde": todo}
+            result = self._step(rid, e_cp, "EDITOR", "Ergebnis erstellen" if no == 0 else f"Korrektur {no}", "umsetzung",
+                                "korrektur" if previous else "umsetzung", data, docs, "VERIFIER", finish=self._finish_edit)
 
             def finish_result(p, text=result["ergebnis"]):
                 rules = factcheck.compare(text, sources) if sources else []
@@ -309,7 +311,7 @@ class Orchestrator:
             missing = f["quelle"].strip(" .").lower() in ("", NOT_GIVEN)
             source_ok = factcheck.quote_exists(f["quelle"], sources) if sources else missing
             place_ok = factcheck.quote_exists(f["stelle"], text)
-            ok = source_ok if f["art"] == "fehlend" else place_ok and (missing or source_ok)
+            ok = (place_ok and (missing or source_ok)) or (f["art"] == "fehlend" and source_ok and not missing)
             out.append(f | {"herkunft": "modell", "beleg_geprueft": bool(ok)})
         return out
 
@@ -358,6 +360,8 @@ class Orchestrator:
         lines += [f"- Aufgabe: `{run['task_id']}`", f"- Lauf: `{rid}`", f"- Modus: {run['mode']}",
                   f"- Freigabe: {'ja' if audit['freigabe'] else '**nein – bitte selbst prüfen**'}", f"- Korrekturrunden: {no}", "",
                   "## Abschlussbericht (THANOS)", "", audit["abschlussbericht"], ""]
+        if audit["modell_freigabe"] and not audit["freigabe"]:
+            lines += ["> **Achtung:** Das Modell hätte freigegeben, die Befundprüfung hat das verhindert. Der Text oben ist insoweit falsch.", ""]
 
         def findings(title: str, items: list[dict]) -> None:
             lines.extend([f"## {title}", ""])
