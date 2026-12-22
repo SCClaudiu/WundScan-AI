@@ -460,16 +460,16 @@ class Orchestrator:
         subs[-1]["dokumente"] += [x for x in labels if x not in used]    # kein Dokument darf untergehen
         if len(subs) > 1 and labels:
             subs = [s for s in subs if s["dokumente"]]
-        merged: dict[tuple, dict] = {}
-        for i, s in enumerate(subs):
+        merged: list[dict] = []
+        for s in sorted(subs, key=lambda s: -len(s["dokumente"])):
             short = s["dokumente"] and sum(len(labels[x]["text"]) for x in s["dokumente"]) <= SHORT_DOCS
-            key = tuple(sorted(s["dokumente"])) if short else (i,)
-            if key in merged:
-                merged[key]["titel"] += f" + {s['titel']}"
-                merged[key]["auftrag"] += f"\n{s['auftrag']}"
+            host = next((m for m in merged if short and set(s["dokumente"]) <= set(m["dokumente"])), None)
+            if host:
+                host["titel"] += f" + {s['titel']}"
+                host["auftrag"] += f"\n{s['auftrag']}"
             else:
-                merged[key] = s
-        p["teilaufgaben"] = subs = list(merged.values())
+                merged.append(s)
+        p["teilaufgaben"] = subs = merged
         p["abschnitte"] = context.analysis_sections(request, subs, labels, self.router.input_budget("ANALYST"))
         return p
 

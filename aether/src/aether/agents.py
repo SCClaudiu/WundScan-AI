@@ -78,14 +78,14 @@ INSTRUCTIONS = {
                  "Beschreibe die Korrekturen nur im Feld aenderungen.",
     "pruefung_ergebnis": "Prüfe das Ergebnis des EDITORS unabhängig gegen Auftrag und Quellen. Für jeden Fehler ein Befund: stelle = "
                          f"wörtliches Zitat aus dem Ergebnis, quelle = wörtliches Zitat aus der Quelle oder „{NOT_GIVEN}“. "
-                         "Vergleiche vor jedem Befund stelle und quelle noch einmal: Stimmen Datum, Wert und Aussage überein, ist es kein Befund. "
+                         "Vergleiche vor jedem Befund stelle und quelle noch einmal: Stimmen Datum, Wert und Aussage überein, ist es kein Befund. Widersprechen sich zwei Quellen und nennt das Ergebnis beide Angaben, ist das richtig und kein Befund. "
                          "Eine Zusammenfassung darf Routineangaben weglassen. "
                          "Bei Programmcode: Logikfehler und Risiken melden. Ohne Fehler: leere Liste.",
     "abschluss": "Führe als Auditor die Abschlussprüfung durch: Erfüllt das Ergebnis Auftrag und Prüfkriterien, sind alle Angaben belegt, "
                  "sind die gemeldeten Befunde behoben? freigabe=true nur, wenn keine wesentlichen Mängel bestehen; sonst unter maengel "
                  "nur Mängel nennen, die im Ergebnis JETZT noch vorhanden sind, keine bereits behobenen. Je Mangel: stelle = wörtliches Zitat aus dem Ergebnis "
                  f"(bei einer fehlenden Angabe „{NOT_GIVEN}“), quelle = wörtliches Zitat aus der Quelle. Eine richtige Angabe ist kein Mangel. Dass Korrekturen im Ergebnis nicht "
-                 "erwähnt werden, ist gewollt und kein Mangel. Eine Zusammenfassung darf Routineangaben weglassen; Unvollständigkeit ist nur ein Mangel, wenn der "
+                 "erwähnt werden, ist gewollt und kein Mangel. Widersprechen sich zwei Quellen und nennt das Ergebnis beide Angaben, ist das richtig und kein Mangel. Eine Zusammenfassung darf Routineangaben weglassen; Unvollständigkeit ist nur ein Mangel, wenn der "
                  "Auftrag die Angabe verlangt oder eine Anordnung, ein Arzneimittel oder ein besonderes Ereignis fehlt. abschlussbericht: kurze, verständliche Zusammenfassung für den Benutzer.",
     "antwort": "Beantworte die FRAGE DES BENUTZERS zum abgeschlossenen Auftrag, kurz und verständlich, im Feld antwort. Stütze dich nur auf "
                "Dokumente, Ergebnis und Befunde. Geht es um einen Zeitpunkt oder Verlauf, nenne alle Einträge dieses Tages zum Thema mit Uhrzeit, "

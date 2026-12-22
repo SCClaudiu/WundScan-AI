@@ -135,7 +135,7 @@ def test_finding_without_a_change_is_ignored(make):
 def test_tasks_on_the_same_short_documents_are_merged(make):
     def planner(r, b):
         if r.kind == "plan":
-            b["teilaufgaben"] = [{"titel": t, "auftrag": f"{t} prüfen", "dokumente": ["D1", "D2"]} for t in ("Werte", "Arzneien", "Zeiten")]
+            b["teilaufgaben"] = [{"titel": t, "auftrag": f"{t} prüfen", "dokumente": ["D1"] if t == "Werte" else ["D1", "D2"]} for t in ("Werte", "Arzneien", "Zeiten")]
         return b
     sim = Scripted(planner)
     orch = make(simulated=sim)

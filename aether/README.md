@@ -50,6 +50,7 @@ Ergebnisse liegen im Datenordner unter `ergebnisse/<Lauf>/` (`ergebnis.md`, `pru
 .venv/bin/pip install -e '.[gui,cloud,dev]'
 .venv/bin/pytest                                         # ohne Modell, unter einer Minute
 AETHER_ECHT=1 .venv/bin/pytest -m ollama -s              # echte Modellaufrufe
+.venv/bin/python tests/qualitaet/bewerten.py --modell qwen3.5:9b   # drei Fälle mit eingebauten Fehlern, mit Punktzahl und Zeiten
 ```
 
 Weiteres: [Architektur](docs/ARCHITEKTUR.md) · [Testergebnisse](docs/TESTERGEBNISSE.md) · [Projektstand](PROJECT_STATE.md) · [Änderungen](CHANGELOG.md)
