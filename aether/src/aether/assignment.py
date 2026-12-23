@@ -142,6 +142,29 @@ def one_sided(text: str, sources: list[tuple[str, str]], found: list[dict]) -> l
         if left and right and bool(have & left) != bool(have & right):
             named, other = (f["stelle"], f["quelle"]) if have & left else (f["quelle"], f["stelle"])
             out.append(_finding("widerspruch", "hoch", named, other, f"Das Ergebnis nennt nur eine Seite. {f['begruendung']}", f["vorschlag"]))
+    return out + decided(text, [f for f in found if "seiten" in f])
+
+
+DECIDED = re.compile(r"\bals (?:\w+ )?(?:aktuell|gültig|richtig|korrekt|maßgeblich|verbindlich)\w*(?: \w+)? (?:akzeptiert|angenommen|übernommen|gewertet|betrachtet|angesehen|verwendet|festgelegt)"
+                     r"|\b(?:gilt|gelten) (?:als |daher |somit |weiterhin )?(?:aktuell|gültig|richtig|korrekt|maßgeblich|verbindlich)|\b(?:ist|sind) (?:daher |somit |also )?(?:maßgeblich|verbindlich|gültig)\b", re.I)
+OPEN_QUESTION = re.compile(r"\b(?:ob|welche\w*|unklar|ungeklärt|nicht)\b", re.I)
+
+
+def decided(text: str, found: list[dict]) -> list[dict]:
+    """Der Text erklärt bei einem Quellenwiderspruch eine Seite für gültig. Das darf nur ein Mensch entscheiden."""
+    out = []
+    for line in text.splitlines():
+        for sentence in SENTENCE_RE.findall(line):
+            if not DECIDED.search(sentence) or OPEN_QUESTION.search(sentence):
+                continue
+            have = set(extract_values(sentence))
+            for f in found:
+                left, right = ({tuple(k) for k in side} for side in f["seiten"])
+                if have & (left | right):
+                    out.append(_finding("widerspruch", "hoch", sentence.strip(), f"{f['stelle']} / {f['quelle']}",
+                                        f"Das Ergebnis entscheidet eigenmächtig. {f['begruendung']}",
+                                        "Keine Seite für gültig erklären. Überall beide Angaben mit Dokument nennen, auch in Listen."))
+                    break
     return out
 
 

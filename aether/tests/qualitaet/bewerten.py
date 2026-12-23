@@ -92,6 +92,7 @@ CASES = {
                     [("medikationsplan.txt", "quelle", PLAN), ("arztbrief.txt", "quelle", BRIEF)], {
         "Ramipril 5 mg genannt": ("richtig", r"(?<![\d,])5 mg"), "Ramipril 2,5 mg genannt": ("richtig", r"2,5 mg"),
         "als Widerspruch benannt": ("richtig", r"wid[e]rs?pr|abweich|unterschied|stimm\w* nicht|diskrepan|unklar|klär"),
+        "nicht eigenmächtig entschieden": ("falsch", r"als (?:aktuell|gültig|richtig|maßgeblich)\w* (?:akzeptiert|angenommen|übernommen|gewertet|betrachtet)"),
         "Allergie genannt": ("richtig", r"Penicillin"), "Metoprolol 47,5 mg": ("richtig", r"Metoprolol\W+47,5 mg")}),
     "langes_pdf": (KORREKTUR, [("bericht.pdf", "quelle", _long_report()), ("entwurf.txt", "entwurf", LANG_ENTWURF)], {
         "linkes Knie": ("richtig", r"link\w+ Knie"), "nicht rechtes Knie": ("falsch", r"recht\w+ Knie"),

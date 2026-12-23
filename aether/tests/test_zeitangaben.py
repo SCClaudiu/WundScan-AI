@@ -183,3 +183,16 @@ def test_criticism_of_the_sources_is_sorted_out_step_by_step(make, tmp_path):
     rid = conflict_run(orch, tmp_path)
     assert orch.execute(rid) == "fertig"
     assert len(tries) == 2 and "Im Arztbrief fehlt" in tries[1].split("ZURÜCKGEWIESEN")[1] and "Ramipril" not in tries[1].split("ZURÜCKGEWIESEN")[1]
+
+
+def test_result_must_not_decide_a_conflict():
+    from aether.assignment import decided
+    found = conflicts([("D1", "Ramipril 5 mg 1-0-0"), ("D2", "Ramipril 2,5 mg 1-0-0")])
+    # wörtlich aus einem echten Lauf mit einem kleinen Modell
+    bad = ("Hinweis: Die Dosis von Ramipril wurde in beiden Dokumenten unterschiedlich angegeben (5 mg im Medikationsplan, 2,5 mg im Arztbrief). "
+           "Die Angabe von 2,5 mg wird als aktuell akzeptiert, da der Arztbrief zeitlich vor dem Medikationsplan liegt.")
+    assert len(decided(bad, found)) == 1
+    assert len(decided("Ramipril 5 mg gilt als maßgeblich.", found)) == 1
+    for good in ("Es ist unklar, ob 5 mg als aktuell angenommen werden kann.", "Ramipril: D1 nennt 5 mg, D2 nennt 2,5 mg. Bitte ärztlich klären.",
+                 "Metoprolol 47,5 mg gilt als richtig.", "## Aktueller Medikationsplan: Ramipril 5 mg"):
+        assert decided(good, found) == []
