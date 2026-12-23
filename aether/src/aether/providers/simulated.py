@@ -43,7 +43,10 @@ class SimulatedProvider:
             return {"summary": "[SIMULIERT] Keine Modellprüfung; nur der Regelabgleich ist echt.", "befunde": [],
                     "nicht_angegeben": [NOT_GIVEN]}
         if request.kind == "umsetzung":
-            return {"summary": "[SIMULIERT] Quelltext übernommen.", "ergebnis": "\n\n".join(d[2] for d in sources) or "[SIMULIERT] Kein Dokument.",
+            text = "\n\n".join(d[2] for d in sources) or "[SIMULIERT] Kein Dokument."
+            if "Führe den Änderungswunsch" in request.user:
+                text = "[SIMULIERT] Überarbeitete Fassung\n\n" + text
+            return {"summary": "[SIMULIERT] Quelltext übernommen.", "ergebnis": text,
                     "aenderungen": [], "offene_punkte": []}
         if request.kind == "antwort":
             return {"summary": "[SIMULIERT] Rückfrage beantwortet.", "antwort": "[SIMULIERT] Hier würde THANOS antworten.",

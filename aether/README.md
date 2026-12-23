@@ -56,7 +56,7 @@ AETHER_ECHT=1 .venv/bin/pytest -m ollama -s              # echte Modellaufrufe
 .venv/bin/python tests/qualitaet/bewerten.py --modell qwen3.5:9b   # drei Fälle mit eingebauten Fehlern, mit Punktzahl und Zeiten
 ```
 
-Weiteres: [Architektur](docs/ARCHITEKTUR.md) · [Testergebnisse](docs/TESTERGEBNISSE.md) · [Projektstand](PROJECT_STATE.md) · [Änderungen](CHANGELOG.md)
+Weiteres: [Architektur](docs/ARCHITEKTUR.md) · [Entwicklungsbericht](docs/ENTWICKLUNGSBERICHT.md) · [Testergebnisse Runde 1](docs/TESTERGEBNISSE.md) · [Projektstand](PROJECT_STATE.md) · [Änderungen](CHANGELOG.md)
 
 **Wichtig:** AETHER ersetzt keine fachliche Prüfung. Pflegerische und medizinische Ergebnisse immer selbst kontrollieren.
 Echte Patientendaten niemals in dieses (öffentliche) Repository legen.

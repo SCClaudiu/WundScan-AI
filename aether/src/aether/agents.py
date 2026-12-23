@@ -72,9 +72,14 @@ INSTRUCTIONS = {
                  "Quellenhinweise oder Änderungstabelle. Falsche Angaben dürfen im Ergebnis gar nicht mehr vorkommen, auch nicht als "
                  "„vorher“-Wert; Korrekturen gehören ausschließlich in das Feld aenderungen. Gibt es einen Entwurf, behalte dessen Umfang und Aufbau bei, soweit der Auftrag nichts anderes verlangt. Übernimm nur Angaben, die in den Quellen belegt sind. Behebe alle "
                  "Befunde und dokumentiere jede Korrektur unter aenderungen (vorher, nachher, grund).",
+    "ueberarbeitung": "Der ENTWURF ist ein fertiges, geprüftes Ergebnis. Führe den Änderungswunsch aus dem AUFTRAG daran wirklich aus und gib das "
+                      "geänderte Ergebnis vollständig im Feld ergebnis aus, ohne Prüfkommentare. Umfang und Aufbau dürfen sich dafür ändern. Verlangt der "
+                      "Auftrag eine Kürzung, fasse zusammen und zähle nach; behalte dabei die wichtigsten Angaben (Ereignisse, Messwerte, Anordnungen, "
+                      "Arzneimittel) unverändert richtig. Übernimm nur Angaben, die in den Quellen belegt sind. Dokumentiere jede Änderung unter "
+                      "aenderungen (vorher, nachher, grund).",
     "korrektur": "Dein vorheriges Ergebnis wurde NICHT freigegeben. Gib das vollständige Ergebnis erneut aus, aber verändert: Jede unter "
                  "befunde genannte stelle muss verschwinden oder durch die Angabe aus der Quelle ersetzt sein. Lösche Änderungstabellen, "
-                 "Vorher/Nachher-Vergleiche und Prüfkommentare vollständig. Alles nicht Beanstandete bleibt unverändert. "
+                 "Vorher/Nachher-Vergleiche und Prüfkommentare vollständig. Alles nicht Beanstandete bleibt unverändert, außer ein Befund verlangt eine Kürzung. "
                  "Beschreibe die Korrekturen nur im Feld aenderungen.",
     "pruefung_ergebnis": "Prüfe das Ergebnis des EDITORS unabhängig gegen Auftrag und Quellen. Für jeden Fehler ein Befund: stelle = "
                          f"wörtliches Zitat aus dem Ergebnis, quelle = wörtliches Zitat aus der Quelle oder „{NOT_GIVEN}“. "

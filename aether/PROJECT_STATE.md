@@ -18,7 +18,7 @@ nachgebildet (39,3 °C / 38,3 °C, Paracetamol, Antibiotikum).
 | | Baustein | Anmerkung |
 |---|---|---|
 | ✅ | Orchestrator, vier Rollen, Übergabeformat, Parallelität, max. 3 Korrekturrunden | simuliert und mit echtem Modell |
-| ✅ | Ollama lokal, automatische Modellauswahl | Linux/CPU, Ollama 0.40.25, siehe TESTERGEBNISSE |
+| ✅ | Ollama lokal, automatische Modellauswahl | Linux/CPU, Ollama 0.40.25, siehe ENTWICKLUNGSBERICHT |
 | ✅ | Checkpoints und Wiederaufnahme nach hartem Abbruch | auch mit echtem Modell |
 | ✅ | Regelabgleich Zahlen/Arzneimittel | Grenzen siehe ARCHITEKTUR |
 | ✅ | `dashboard.json` ohne Inhalte | Anpassung an die Statusseite steht aus |
@@ -32,7 +32,7 @@ nachgebildet (39,3 °C / 38,3 °C, Paracetamol, Antibiotikum).
 | 🟡 | Lange Quellen | Qualität nur an fiktiven Pflegeberichten (rund 12 700 Zeichen, Text und PDF) erprobt |
 | ✅ | Zuordnung Wert ↔ Zeitpunkt, Dosis ↔ Arzneimittel, Quellenwidersprüche | Regeln; Grenzen siehe ARCHITEKTUR |
 | ✅ | Koordination unter Störungen | 40 zufällige Störungsläufe mit simulierten Antworten |
-| 🟡 | Rückfragen zum Ergebnis | Technik getestet; Antworten des Modells können falsch sein (siehe TESTERGEBNISSE) |
+| 🟡 | Rückfragen zum Ergebnis | Technik getestet; Antworten des Modells können falsch sein (siehe ENTWICKLUNGSBERICHT) |
 | ✅ | Projekte vollständig löschen | auch Rohbytes in Datenbank und WAL geprüft |
 | ✅ | Speicherschutz für Ollama | Entladen mit echtem Ollama geprüft; Schwelle 4 GB auf dem Mac noch nicht erprobt |
 | ⚪ | Lange **Entwürfe** (über rund 14 000 Zeichen) | klare Fehlermeldung nach der Planung |

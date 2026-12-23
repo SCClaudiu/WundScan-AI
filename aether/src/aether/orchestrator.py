@@ -22,6 +22,7 @@ from .documents import guess_role, read_document
 from .protocol import NOT_GIVEN, SCHEMAS, Handover, ProtocolError, validate
 from .providers import Cancelled, CloudBlocked, ProviderError, Router
 from .providers.base import Request
+from .request import unmet
 from .store import Store
 
 MAX_CORRECTIONS = 3
@@ -302,10 +303,20 @@ class Orchestrator:
         # Unwichtige „fehlend“-Hinweise nicht an EDITOR geben, sie verleiten zu Ballast.
         todo = self._work_list(check["befunde"], "\n".join(d["text"] for d in drafts))
 
+        revised = next((d["text"] for d in drafts if d["path"].startswith(DERIVED)), None)
+
+        def wishes(text: str) -> list[dict]:
+            """Prüft, ob der Auftrag selbst erfüllt ist, soweit das ohne Modell geht."""
+            missed = unmet(run["request"], text)
+            if revised is not None and " ".join(text.split()) == " ".join(revised.split()):
+                missed.append("Der Änderungswunsch wurde nicht ausgeführt: Das Ergebnis ist unverändert.")
+            return [{"art": "abweichung", "schwere": "hoch", "stelle": "ganzes Ergebnis", "quelle": f"Auftrag: {run['request'][:200]}", "begruendung": m,
+                     "vorschlag": "Setze den Auftrag um und gib das geänderte Ergebnis aus.", "herkunft": "regel", "beleg_geprueft": True} for m in missed]
+
         def finish_edit(p):
             p = self._finish_edit(p, sources)
             # Eindeutige Regelverstöße sofort zurückgeben: spart eine ganze Runde aus VERIFIER und THANOS.
-            wrong = [f for f in rules(p["ergebnis"]) + assignment.one_sided(p["ergebnis"], pairs, open_conflicts) if f["art"] != "fehlend" and f["schwere"] == "hoch"]
+            wrong = [f for f in rules(p["ergebnis"]) + assignment.one_sided(p["ergebnis"], pairs, open_conflicts) + wishes(p["ergebnis"]) if f["art"] != "fehlend" and f["schwere"] == "hoch"]
             if wrong and not previous:
                 raise Improve(" ".join(f"{f['begruendung']} {f['vorschlag']}" for f in wrong[:5]), p)
             return p
@@ -323,7 +334,7 @@ class Orchestrator:
                 # Beim Korrigieren eines Entwurfs zählen Quelle und Befunde; die Analysen hat VERIFIER schon ausgewertet.
                 data = base | {"dokumente": docs, "analysen": [] if drafts else shared, "befunde": todo}
             result = self._step(rid, e_cp, "EDITOR", "Ergebnis erstellen" if no == 0 else f"Korrektur {no}", "umsetzung",
-                                "korrektur" if previous else "umsetzung", data, docs, "VERIFIER", finish=finish_edit,
+                                "korrektur" if previous else "ueberarbeitung" if revised is not None else "umsetzung", data, docs, "VERIFIER", finish=finish_edit,
                                 query="\n".join([previous["ergebnis"] if previous else topic if drafts else "\n".join([topic, *quotes]),
                                                  *(str(f.get(k, "")) for f in todo for k in ("stelle", "quelle", "begruendung"))]),
                                 quotes=quotes)
@@ -338,7 +349,7 @@ class Orchestrator:
                 self._plan_step(rid, cp, agent, title)
 
             def finish_result(p, text=result["ergebnis"]):
-                by_rule = rules(text) + assignment.one_sided(text, pairs, open_conflicts)
+                by_rule = rules(text) + assignment.one_sided(text, pairs, open_conflicts) + wishes(text)
                 p["befunde"] = by_rule + self._check_findings(p["befunde"], text, sources, p["auszug"])
                 return p
             verdict = self._step(rid, v_cp, "VERIFIER", "Ergebnis prüfen", "pruefung", "pruefung_ergebnis",

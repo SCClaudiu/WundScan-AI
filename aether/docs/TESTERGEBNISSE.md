@@ -1,4 +1,6 @@
-# Testergebnisse
+# Testergebnisse der Runde 1 (Version 0.1.0)
+
+Neuere Ergebnisse stehen in [ENTWICKLUNGSBERICHT.md](ENTWICKLUNGSBERICHT.md). Dieser Text bleibt als Beleg der ersten Runde unverändert.
 
 Stand 22.12.2026. Umgebung: Linux-Cloudcontainer, 4 CPU-Kerne (Intel Xeon, **keine GPU**), 16 GB RAM, Python 3.13, Ollama 0.40.25.
 **Nichts davon lief auf einem Mac.** Laufzeiten und Speicherwerte sind nicht auf den M4 Pro übertragbar.
