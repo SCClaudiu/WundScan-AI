@@ -70,6 +70,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("frage", help="Rückfrage zu einem abgeschlossenen Lauf (ohne --lauf: zum neuesten)")
     p.add_argument("frage")
     p.add_argument("--lauf")
+    p = sub.add_parser("ueberarbeiten", help="fertiges Ergebnis in einem neuen, voll geprüften Lauf ändern (ohne --lauf: das neueste)")
+    p.add_argument("auftrag")
+    p.add_argument("--lauf")
     sub.add_parser("projekte", help="Projekte mit gespeicherten Dokumenten anzeigen")
     p = sub.add_parser("loeschen", help="Projekt mit allen gespeicherten Texten und Ergebnissen löschen")
     p.add_argument("projekt_id")
@@ -102,12 +105,16 @@ def main(argv: list[str] | None = None) -> int:
                 print("Kein fortsetzbarer Lauf in diesem Modus.")
                 return 0
             return _execute(orch, run_id)
-        if args.cmd == "frage":
+        if args.cmd in ("frage", "ueberarbeiten"):
             last = orch.store.one("SELECT id FROM runs WHERE mode=? AND status IN ('fertig','pruefung_noetig') ORDER BY rowid DESC LIMIT 1",
                                   (config.mode,))
             run_id = args.lauf or (last["id"] if last else None)
             if not run_id:
                 raise ValueError("Kein abgeschlossener Lauf in diesem Modus.")
+            if args.cmd == "ueberarbeiten":
+                run_id = orch.revise(run_id, args.auftrag)
+                print(f"Lauf: {run_id}")
+                return _execute(orch, run_id)
             signal.signal(signal.SIGINT, lambda *_: orch.stop())
             try:
                 answer = orch.ask(run_id, args.frage)

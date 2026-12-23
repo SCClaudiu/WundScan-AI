@@ -135,3 +135,15 @@ def test_communication_is_readable(window):
     run_to_end(window)
     text = window.comm.toPlainText()
     assert "THANOS → ANALYST" in text and "VERIFIER → EDITOR" in text and "Weiter:" in text and "{" not in text
+
+
+def test_revise_button(window):
+    assert not window.revise_btn.isEnabled()
+    run_to_end(window)
+    first = window.run_id
+    window.input.setPlainText("Bitte kürzer")
+    window.revise_btn.click()
+    window.pump(lambda: not window._busy() and status(window) == "fertig" and window.revise_btn.isEnabled())
+    assert window.run_id != first and window.history.count() == 2 and len(window.doc_ids) == 2
+    window._project_changed()
+    assert len(window.doc_ids) == 2 and window.docs.rowCount() == 3       # erzeugter Entwurf sichtbar, aber nicht vorausgewählt

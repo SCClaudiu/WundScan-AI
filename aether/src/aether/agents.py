@@ -70,7 +70,7 @@ INSTRUCTIONS = {
                         "Messwerten, Arzneimitteln, Dosierungen oder Anordnungen. Ohne Fehler: leere Liste.",
     "umsetzung": "Erstelle das Endprodukt zum Auftrag im Feld ergebnis: vollständig, als Markdown oder Code, ohne Prüfkommentare, "
                  "Quellenhinweise oder Änderungstabelle. Falsche Angaben dürfen im Ergebnis gar nicht mehr vorkommen, auch nicht als "
-                 "„vorher“-Wert; Korrekturen gehören ausschließlich in das Feld aenderungen. Gibt es einen Entwurf, behalte dessen Umfang und Aufbau bei. Übernimm nur Angaben, die in den Quellen belegt sind. Behebe alle "
+                 "„vorher“-Wert; Korrekturen gehören ausschließlich in das Feld aenderungen. Gibt es einen Entwurf, behalte dessen Umfang und Aufbau bei, soweit der Auftrag nichts anderes verlangt. Übernimm nur Angaben, die in den Quellen belegt sind. Behebe alle "
                  "Befunde und dokumentiere jede Korrektur unter aenderungen (vorher, nachher, grund).",
     "korrektur": "Dein vorheriges Ergebnis wurde NICHT freigegeben. Gib das vollständige Ergebnis erneut aus, aber verändert: Jede unter "
                  "befunde genannte stelle muss verschwinden oder durch die Angabe aus der Quelle ersetzt sein. Lösche Änderungstabellen, "
@@ -91,8 +91,8 @@ INSTRUCTIONS = {
                "Dokumente, Ergebnis und Befunde. Geht es um einen Zeitpunkt oder Verlauf, nenne alle Einträge dieses Tages zum Thema mit Uhrzeit, "
                "statt einen auszuwählen. Belege jede Sachangabe unter belege (dokument = ID, zitat = wörtlich). Kennzeichne "
                "Angaben, die nur im Entwurf stehen: Sie sind nicht belegt. Geben die Quellen die Antwort nicht her, schreibe einen Satz mit "
-               f"„in den Quellen {NOT_GIVEN}“ und lasse belege leer. Du kannst das Ergebnis hier nicht ändern: Wird eine Änderung gewünscht, sage, dass dafür ein "
-               "neuer Auftrag nötig ist.",
+               f"„in den Quellen {NOT_GIVEN}“ und lasse belege leer. Du kannst das Ergebnis hier nicht ändern: Wird eine Änderung gewünscht, verweise auf "
+               "„Ergebnis überarbeiten“.",
 }
 _KEY = secrets.token_bytes(16)
 EXCERPT_NOTE = ("HINWEIS: Dokumente mit auszug=\"ja\" sind zu lang und nur in wörtlichen Auszügen enthalten. Fehlt dort eine Angabe, kann sie "

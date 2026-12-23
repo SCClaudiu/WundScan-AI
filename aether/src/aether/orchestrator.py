@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import re
 import shutil
@@ -28,6 +29,7 @@ MAX_ATTEMPTS = 2
 MAX_SUBTASKS = 4
 SHORT_DOCS = 6000       # Zeichen; darunter lohnt es nicht, dieselben Dokumente mehrfach zu lesen
 FINAL = ("fertig", "pruefung_noetig")
+DERIVED = "aether-ergebnis:"      # Kennzeichen im Dokumentpfad: von AETHER erzeugt, keine Datei des Benutzers
 # Vom Orchestrator gesetzt, nicht vom Modell: Ein echtes Modell erfand hier „wurde weitergeleitet“.
 NEXT_ACTION = {"ANALYST": "ANALYST bearbeitet die Teilaufgaben.", "VERIFIER": "VERIFIER prüft dieses Ergebnis.",
                "EDITOR": "EDITOR setzt um und korrigiert Befunde.", "THANOS": "THANOS führt die Abschlussprüfung durch.",
@@ -94,6 +96,21 @@ class Orchestrator:
         self._plan_step(run_id, "thanos.plan", "THANOS", "Auftrag planen")
         self._changed(run_id)
         return run_id
+
+    def revise(self, run_id: str, request: str) -> str:
+        """Neuer Auftrag, der das fertige Ergebnis als Entwurf überarbeitet. Es gilt dieselbe volle Prüfung gegen die Quellen."""
+        run = self.store.run(run_id)
+        if run["status"] not in FINAL:
+            raise ValueError("Überarbeiten ist erst nach Abschluss des Auftrags möglich.")
+        if not request.strip():
+            raise ValueError("Der Auftrag ist leer.")
+        docs = self.store.run_documents(run_id)
+        text = self.store.payload(run_id, f"editor.umsetzung.{self.best_round(run_id)}")["ergebnis"]
+        # Das Ergebnis enthält Inhalte aus allen Dokumenten und ist für die Cloud nur frei, wenn es alle waren.
+        cloud_ok = bool(docs) and all(d["cloud_ok"] for d in docs)
+        draft = self.store.add_document(run["project_id"], Path(DERIVED + run_id) / f"Ergebnis_{run_id[-6:]}.md", text,
+                                        hashlib.sha256(text.encode()).hexdigest(), "entwurf", cloud_ok)
+        return self.create(request, [d["id"] for d in docs if d["role"] == "quelle"] + [draft], run["project_id"])
 
     def recover(self) -> list[dict]:
         """Markiert nach einem Absturz verwaiste Läufe und liefert alle fortsetzbaren."""

@@ -143,3 +143,30 @@ def test_cli_question_and_delete(make, tmp_path):
     assert pid in cli("projekte").stdout
     assert cli("loeschen", pid).returncode == 1 and pid in cli("projekte").stdout       # ohne Bestätigung passiert nichts
     assert cli("loeschen", pid, "--ja").returncode == 0 and pid not in cli("projekte").stdout
+
+
+def test_revise_result_in_a_fully_checked_new_run(make):
+    from conftest import Scripted
+    sim = Scripted()
+    orch = make(simulated=sim)
+    rid = example_run(orch)
+    with pytest.raises(ValueError):
+        orch.revise(rid, "kürzer")
+    orch.execute(rid)
+    before = (orch.result_dir(rid) / "ergebnis.md").read_bytes()
+    new = orch.revise(rid, "Kürze die Zusammenfassung.")
+    docs = orch.store.run_documents(new)
+    assert [(d["role"], d["name"].startswith("Ergebnis_")) for d in docs] == [("quelle", False), ("entwurf", True)]
+    assert "38,3" not in docs[1]["text"] and not docs[1]["cloud_ok"]
+    assert orch.execute(new) == "fertig" and new != rid
+    assert {s["agent_id"] for s in orch.store.steps(new)} == {"THANOS", "ANALYST", "VERIFIER", "EDITOR"}
+    assert (orch.result_dir(rid) / "ergebnis.md").read_bytes() == before
+
+
+def test_revised_draft_is_cloud_locked_unless_all_sources_are_free(make):
+    orch = make()
+    rid = example_run(orch, cloud_ok=True)
+    orch.execute(rid)
+    assert all(d["cloud_ok"] for d in orch.store.run_documents(orch.revise(rid, "x")))
+    orch.store.set_document_cloud(orch.store.run_documents(rid)[0]["id"], False)
+    assert not orch.store.run_documents(orch.revise(rid, "x"))[1]["cloud_ok"]

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
 from ..agents import AGENT_DEFS
 from ..config import AGENTS, MODES, Config
 from ..documents import SUFFIXES, DocumentError, guess_role
-from ..orchestrator import FINAL, Orchestrator, RunBusy, StepFailed
+from ..orchestrator import DERIVED, FINAL, Orchestrator, RunBusy, StepFailed
 from ..providers import ProviderError, Router
 from ..resources import measure
 
@@ -309,7 +309,7 @@ class MainWindow(QMainWindow):
         self.docs.setMaximumHeight(170)
         self.docs.setEditTriggers(QTableWidget.NoEditTriggers)
         self.docs.cellDoubleClicked.connect(lambda r, c: c == 2 and self._toggle_cloud(self._doc_rows[r]))
-        self.input = QPlainTextEdit(placeholderText="Auftrag an THANOS … (⌘/Strg + Eingabe startet)")
+        self.input = QPlainTextEdit(placeholderText="Auftrag, Rückfrage oder Änderungswunsch an THANOS … (⌘/Strg + Eingabe startet einen neuen Auftrag)")
         self.input.setMaximumHeight(100)
         QShortcut(QKeySequence("Ctrl+Return"), self.input, activated=self._start)
         left = QWidget()
@@ -324,9 +324,14 @@ class MainWindow(QMainWindow):
         lay.addLayout(row)
         lay.addWidget(self.docs)
         lay.addWidget(self.input)
-        self.ask_btn = QPushButton("Rückfrage zum letzten Ergebnis stellen", clicked=self._ask_question)
+        self.ask_btn = QPushButton("Rückfrage stellen", clicked=self._ask_question)
+        self.revise_btn = QPushButton("Ergebnis überarbeiten", clicked=self._revise)
+        self.revise_btn.setToolTip("Der eingegebene Text wird als Änderungswunsch zum angezeigten Ergebnis ausgeführt und wieder vollständig geprüft.")
         self.ask_btn.setToolTip("THANOS beantwortet den eingegebenen Text als Frage zum Ergebnis. Das Ergebnis bleibt unverändert.")
-        lay.addWidget(self.ask_btn)
+        follow = QHBoxLayout()
+        follow.addWidget(self.ask_btn)
+        follow.addWidget(self.revise_btn)
+        lay.addLayout(follow)
 
         self.cards = {a: AgentCard(a) for a in AGENTS}
         grid_w = QWidget()
@@ -432,7 +437,8 @@ class MainWindow(QMainWindow):
 
     def _project_changed(self) -> None:
         self.project_id = self.project.currentData()
-        self.doc_ids = [d["id"] for d in self.orch.store.rows("SELECT id FROM documents WHERE project_id=? ORDER BY rowid", (self.project_id,))]
+        self.doc_ids = [d["id"] for d in self.orch.store.rows("SELECT id, path FROM documents WHERE project_id=? ORDER BY rowid", (self.project_id,))
+                        if not d["path"].startswith(DERIVED)]
         self._load_history()
         self.chat.clear()
         for m in self.orch.store.rows("SELECT * FROM messages WHERE project_id=? ORDER BY id", (self.project_id,)):
@@ -532,6 +538,18 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentIndex(0)
         self._launch()
 
+    def _revise(self) -> None:
+        text = self.input.toPlainText().strip()
+        if not text or not self.revise_btn.isEnabled():
+            return
+        self.input.clear()
+        self._say("Du", f"Ergebnis überarbeiten: {text}")
+        self.run_id = self.orch.revise(self.run_id, text)
+        self._show_docs()
+        self._load_history(self.run_id)
+        self.tabs.setCurrentIndex(0)
+        self._launch()
+
     def _ask_question(self) -> None:
         text = self.input.toPlainText().strip()
         if not text or not self.ask_btn.isEnabled():
@@ -601,7 +619,8 @@ class MainWindow(QMainWindow):
         self.stop_btn.setEnabled(busy)
         status = self.orch.store.run(self.run_id)["status"] if self.run_id else None
         self.resume_btn.setEnabled(self._paused if busy else status is not None and status not in FINAL)
-        self.ask_btn.setEnabled(not busy and status in FINAL)
+        for b in (self.ask_btn, self.revise_btn):
+            b.setEnabled(not busy and status in FINAL)
         for w in (self.project, self.mode, self.models_btn, self.delete_btn, self.history):
             w.setEnabled(not busy)
 
