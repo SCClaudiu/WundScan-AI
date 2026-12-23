@@ -28,19 +28,22 @@ Zum Kennenlernen ohne Modell: Modus **TEST** wählen (Antworten sind simuliert u
 .venv/bin/aether resume                                 # neuesten unterbrochenen Lauf fortsetzen
 .venv/bin/aether --modus TEST run "Test"                # simuliert
 .venv/bin/aether frage "Warum wurde die Temperatur geändert?"   # Rückfrage zum neuesten Ergebnis
+.venv/bin/aether ueberarbeiten "Bitte auf drei Sätze kürzen."    # Ergebnis ändern, wird wieder voll geprüft
 .venv/bin/aether projekte                               # gespeicherte Projekte
 .venv/bin/aether loeschen <Projekt>                     # Projekt samt Texten und Ergebnissen löschen
 ```
 
 Ergebnisse liegen im Datenordner unter `ergebnisse/<Lauf>/` (`ergebnis.md`, `pruefbericht.md`, `uebergaben.json`).
 
-## Lange Dokumente, Rückfragen, Löschen
+## Lange Dokumente, Rückfragen, Überarbeiten, Löschen
 
 - **Lange Quellen** werden automatisch geteilt. ANALYST liest jeden Abschnitt, die übrigen Agenten erhalten passende wörtliche
   Auszüge. Der Prüfbericht weist darauf hin. Der **Entwurf** muss kurz genug sein, um am Stück bearbeitet zu werden
   (rund 14 000 Zeichen bei `num_ctx = 16384`), sonst bricht der Auftrag nach der Planung mit einer klaren Meldung ab.
 - **Rückfragen** beantwortet THANOS anhand von Dokumenten, Ergebnis und Befunden. Das Ergebnis bleibt unverändert. Nicht belegte Werte
   und nicht auffindbare Zitate werden mit ⚠ markiert.
+- **Überarbeiten** führt einen Änderungswunsch als neuen Auftrag aus, wieder mit voller Prüfung gegen die Quellen.
+- **Widersprechen sich Quellen**, nennt AETHER beide Angaben und bittet dich um Klärung.
 - **Löschen** entfernt Dokumenttexte, Zwischenschritte, Chat und Ergebnisse eines Projekts. Originaldateien bleiben. Sicherungen wie
   Time Machine und vom Laufwerk selbst zurückgehaltene Blöcke kann AETHER nicht löschen; dagegen hilft FileVault.
 

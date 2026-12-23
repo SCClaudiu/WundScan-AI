@@ -21,6 +21,7 @@ Benutzer ──► GUI / Kommandozeile
 | `protocol.py` | Übergabeformat (9 Felder), JSON-Schemas, strenge Prüfung |
 | `context.py` | lange Dokumente: Abschnitte für ANALYST, wörtliche Auszüge für die übrigen Schritte |
 | `factcheck.py` | Regelabgleich von Werten, Dosierungen, Zeiten, Arzneimitteln |
+| `assignment.py` | Zuordnung Wert ↔ Zeitpunkt und Dosis ↔ Arzneimittel, Widersprüche zwischen Quellen |
 | `store.py` | SQLite; Ergebnis, Übergabe und Nachricht in einer Transaktion |
 | `providers/router.py` | einziger Weg zum Modell; setzt Modus, Freigabe, Budget durch |
 | `export.py` | Status-Export nach Positivliste |
@@ -52,13 +53,24 @@ Benutzer ──► GUI / Kommandozeile
 - **Speicherschutz.** Vor jedem lokalen Aufruf wird der freie Arbeitsspeicher geprüft. Unter 4 GB wird das Modell entladen und neu geladen,
   weil Ollamas Zwischenspeicher sonst mit jeder Anfrage wächst.
   Vor dem Laden eines anderen Modells wird das bisherige entladen, wenn beide zusammen nicht passen.
+- **Nachbesserung.** Eine Antwort mit nachweisbarem Fehler geht einmal mit dem konkreten Grund an denselben Agenten zurück. Das spart eine
+  ganze Prüfrunde. Beim EDITOR zählt es als Korrektur; mehr als drei gibt es nie.
+- **Mängel müssen belegt sein.** Einwände von THANOS ohne auffindbare Stelle werden dem Benutzer als Hinweis gezeigt und lösen keine Korrektur aus.
+- **Quellenwidersprüche entscheidet der Mensch.** Das Ergebnis muss beide Angaben nennen; der Bericht führt sie unter „Bitte fachlich klären“.
+- **Dokumentmarke.** Dokumenttexte stehen zwischen Marken, die ein Dokument nicht erraten kann (HMAC mit Zufallsschlüssel je Programmstart).
+  Gleiche Dokumente ergeben gleiche Marken, damit Ollama den bereits gelesenen Prompt-Anfang wiederverwenden kann.
+- **Überarbeiten** ist ein neuer Lauf mit dem Ergebnis als Entwurf. Für die Cloud ist es nur frei, wenn alle zugrunde liegenden Dokumente es waren.
 - **Stillstand.** Ändert EDITOR nichts mehr, endet die Schleife mit „Prüfung nötig“ statt weitere Runden zu rechnen.
 - **Ein Auftrag gleichzeitig** je Datenordner (Dateisperre).
 
 ## Grenzen des Regelabgleichs
 
-Ein Wert gilt als belegt, sobald er irgendwo in den Quellen steht. Vertauschte Zuordnungen (Morgen-/Abendtemperatur, falscher
-Bewohner) erkennt er nicht. Je länger die Quelle, desto eher kommt ein falscher Wert zufällig irgendwo vor. Arzneimittel erkennt er nur über eine Liste und typische Wortendungen.
+- Die Zuordnung prüft er nur, wenn Text **und** Quelle Datum oder Uhrzeit bzw. genau ein Arzneimittel je Satz nennen. Ohne diese Angaben
+  gilt ein Wert als belegt, sobald er irgendwo in den Quellen steht.
+- Verwechselte Personen erkennt er nicht. Je Projekt deshalb nur Unterlagen einer Person verwenden.
+- Eigenmächtige Entscheidungen bei Quellenwidersprüchen erkennt er an typischen Formulierungen („wird als aktuell akzeptiert“). Anders
+  formulierte können durchrutschen; der Widerspruch steht aber immer im Prüfbericht.
+- Arzneimittel erkennt er über eine Liste und typische Wortendungen.
 
 ## Browserprofile (später)
 

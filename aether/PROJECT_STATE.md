@@ -1,6 +1,6 @@
 # AETHER – Projektstand
 
-Stand: 22.12.2026 · Version 0.2.0 · Branch `claude/bold-dirac-zfy7uv` · Ordner `aether/`
+Stand: 23.12.2026 · Version 0.3.0 · Branch `claude/bold-dirac-zfy7uv` · Ordner `aether/`
 
 ## Ausgangslage
 
@@ -26,15 +26,17 @@ nachgebildet (39,3 °C / 38,3 °C, Paracetamol, Antibiotikum).
 | 🟡 | macOS: `start.command`, Oberfläche, Schlüsselbund, Leistung auf M4 Pro | hier kein Mac verfügbar |
 | 🟡 | Desktop-Oberfläche | automatisch ohne Bildschirm getestet, noch nicht von Hand auf einem Mac |
 | 🟡 | OpenAI/Anthropic, HYBRID, CLOUD | SDK-Anfragen gegen lokalen Nachbau geprüft, **kein** echter Cloud-Aufruf |
-| 🟡 | PDF | gescannte Seiten werden abgewiesen; **ein** echtes PDF (Merkblatt aus `master`) wurde richtig gelesen |
+| 🟡 | PDF | gescannte Seiten werden abgewiesen; geprüft mit einem echten Merkblatt und selbst erzeugten mehrseitigen PDFs |
 | 🔴 | Übernahme des alten Prototyps | Dateien fehlen |
 | 🔴 | Abgleich mit der bestehenden Statusseite | deren erwartetes JSON-Format ist unbekannt |
-| 🟡 | Lange Quellen | Ablauf getestet; Qualität nur an **einem** fiktiven Pflegebericht (12 700 Zeichen) erprobt |
+| 🟡 | Lange Quellen | Qualität nur an fiktiven Pflegeberichten (rund 12 700 Zeichen, Text und PDF) erprobt |
+| ✅ | Zuordnung Wert ↔ Zeitpunkt, Dosis ↔ Arzneimittel, Quellenwidersprüche | Regeln; Grenzen siehe ARCHITEKTUR |
+| ✅ | Koordination unter Störungen | 40 zufällige Störungsläufe mit simulierten Antworten |
 | 🟡 | Rückfragen zum Ergebnis | Technik getestet; Antworten des Modells können falsch sein (siehe TESTERGEBNISSE) |
 | ✅ | Projekte vollständig löschen | auch Rohbytes in Datenbank und WAL geprüft |
 | ✅ | Speicherschutz für Ollama | Entladen mit echtem Ollama geprüft; Schwelle 4 GB auf dem Mac noch nicht erprobt |
 | ⚪ | Lange **Entwürfe** (über rund 14 000 Zeichen) | klare Fehlermeldung nach der Planung |
-| ⚪ | „Ergebnis überarbeiten“ aus dem Chat heraus | dafür ist derzeit ein neuer Auftrag nötig |
+| ✅ | „Ergebnis überarbeiten“ | neuer, voll geprüfter Lauf mit dem Ergebnis als Entwurf |
 | ⚪ | OCR, Word-Export der Ergebnisse, Datenbankverschlüsselung, Löschfristen | |
 | ⚪ | Internetrecherche durch ANALYST, getrennte Browserprofile | |
 
@@ -42,10 +44,9 @@ nachgebildet (39,3 °C / 38,3 °C, Paracetamol, Antibiotikum).
 
 1. Auf dem Mac installieren, `aether check` und das Beispiel mit `qwen3.5:9b` ausführen, Zeiten und Speicher notieren.
 2. Alten Prototyp und Statusseite bereitstellen; Format von `export.py` anpassen.
-3. Mehr Testfälle mit bekannten Fehlern (verschiedene Berichte, Modelle), um die Erkennungsquote zu messen statt zu schätzen.
-4. Regelabgleich nach Datum/Eintrag statt über die ganze Quelle, damit vertauschte Werte auffallen.
-5. Word-Export und „Ergebnis überarbeiten“.
-6. Entscheiden, ob AETHER und WundScan-AI verbunden werden oder getrennte Repositories bekommen.
+3. `tests/qualitaet/bewerten.py` um weitere Fälle ergänzen und mehrfach laufen lassen, um eine Erkennungsquote zu messen.
+4. Word-Export, danach OCR.
+5. Entscheiden, ob AETHER und WundScan-AI verbunden werden oder getrennte Repositories bekommen.
 
 ## Regeln für die Weiterentwicklung
 

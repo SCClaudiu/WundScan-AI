@@ -1,5 +1,25 @@
 # Änderungs- und Fehlerprotokoll
 
+## 0.3.0 – 23.12.2026 – Nachtrunde
+
+Neu: Abgleich der Zuordnung (Wert ↔ Datum/Uhrzeit, Dosis ↔ Arzneimittel), Erkennung von Widersprüchen zwischen Quellen,
+Nachbesserung fehlerhafter Antworten mit konkretem Grund, „Ergebnis überarbeiten“ (Oberfläche und Befehl `ueberarbeiten`),
+Auftragsverlauf, Ziehen und Ablegen von Dateien, formatierte Ergebnisanzeige, Bewertungsskript mit drei Fällen, Störungstest.
+
+| Gefunden durch | Problem | Behebung |
+|---|---|---|
+| bekannte Grenze aus 0.2.0 | vertauschte Morgen- und Abendwerte galten als belegt | `assignment.py` prüft Werte je Eintrag |
+| echter Lauf, `qwen3:4b-instruct` | EDITOR erklärte bei widersprüchlichen Quellen eine Dosis eigenmächtig für gültig, **THANOS gab es frei**, das Bewertungsskript auch | Regel dagegen; Bewertungsfall verschärft |
+| echter Lauf, qwen3.5:9b | THANOS lehnte ein richtiges Ergebnis ab, weil sich die *Quellen* widersprachen | Einwände werden einzeln eingeordnet; der Widerspruch steht als Klärungspunkt im Bericht |
+| echter Lauf, qwen3.5:9b | THANOS nannte Mängel, die sich selbst widerlegten | Mängel müssen belegt sein, sonst nur Hinweis |
+| echte Rückfrage | „Abend“ wurde mit dem Wert von 15:00 Uhr beantwortet | Anweisung ergänzt, Warnung bei unpassender Tageszeit |
+| echte Rückfrage | „Nein“, obwohl die Quelle dazu nichts sagt | Warnung und Nachbesserung |
+| echter Lauf | EDITOR brach nach 25 Minuten ab (Kontext zu groß) | kompakter Arbeitsauftrag, Kürzung der Zwischenergebnisse statt Abbruch |
+| echter Lauf, Modellwechsel | zwei Modelle gleichzeitig geladen, Speicher voll, Modellserver vom System beendet | bisheriges Modell wird vorher entladen, wenn beide nicht passen |
+| Messung | Ollama konnte gleiche Prompt-Anfänge nicht wiederverwenden | Dokumentmarke je Programmstart statt je Aufruf |
+| PDF-Test | Ligaturen, Tabulatoren, Silbentrennung und Kopfzeilen machten Zitate unauffindbar | Text wird bereinigt |
+| Gegenprobe | „maximal 3 g am Tag“ galt als widersprüchliche Einzeldosis | Höchstdosen ausgenommen |
+
 ## 0.2.0 – 22.12.2026 – zweite Entwicklungsrunde
 
 Neu: lange Quellen abschnittsweise, Rückfragen an THANOS, vollständiges Löschen von Projekten, Speicherschutz für Ollama,
