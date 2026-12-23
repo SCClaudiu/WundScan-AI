@@ -196,3 +196,14 @@ def test_result_must_not_decide_a_conflict():
     for good in ("Es ist unklar, ob 5 mg als aktuell angenommen werden kann.", "Ramipril: D1 nennt 5 mg, D2 nennt 2,5 mg. Bitte ärztlich klären.",
                  "Metoprolol 47,5 mg gilt als richtig.", "## Aktueller Medikationsplan: Ramipril 5 mg"):
         assert decided(good, found) == []
+
+
+def test_list_must_show_both_sides_or_flag_the_conflict():
+    pairs = [("D1", "Ramipril 5 mg 1-0-0"), ("D2", "Ramipril 2,5 mg 1-0-0")]
+    found, note = conflicts(pairs), "\n\nDie Dosis unterscheidet sich (5 mg vs. 2,5 mg)."
+    from aether.assignment import one_sided
+    # gekürzt aus einem echten Lauf mit einem kleinen Modell
+    assert "Liste nennt nur eine Seite" in one_sided("- Ramipril 2,5 mg 1-0-0\n- Metoprolol 47,5 mg" + note, pairs, found)[0]["begruendung"]
+    for good in ("- Ramipril: D1 5 mg, D2 2,5 mg", "## Plan\n- Ramipril 5 mg\n## Brief\n- Ramipril 2,5 mg", "- Ramipril 5 mg (Widerspruch, siehe unten)",
+                 "| Ramipril | 5 mg | 2,5 mg | klären |"):
+        assert one_sided(good + note, pairs, found) == [], good

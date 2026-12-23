@@ -142,7 +142,8 @@ def one_sided(text: str, sources: list[tuple[str, str]], found: list[dict]) -> l
         if left and right and bool(have & left) != bool(have & right):
             named, other = (f["stelle"], f["quelle"]) if have & left else (f["quelle"], f["stelle"])
             out.append(_finding("widerspruch", "hoch", named, other, f"Das Ergebnis nennt nur eine Seite. {f['begruendung']}", f["vorschlag"]))
-    return out + decided(text, [f for f in found if "seiten" in f])
+    found = [f for f in found if "seiten" in f]
+    return out or decided(text, found) or one_sided_lists(text, found)
 
 
 DECIDED = re.compile(r"\bals (?:\w+ )?(?:aktuell|gültig|richtig|korrekt|maßgeblich|verbindlich)\w*(?: \w+)? (?:akzeptiert|angenommen|übernommen|gewertet|betrachtet|angesehen|verwendet|festgelegt)"
@@ -165,6 +166,25 @@ def decided(text: str, found: list[dict]) -> list[dict]:
                                         f"Das Ergebnis entscheidet eigenmächtig. {f['begruendung']}",
                                         "Keine Seite für gültig erklären. Überall beide Angaben mit Dokument nennen, auch in Listen."))
                     break
+    return out
+
+
+LIST_LINE = re.compile(r"\s*(?:[-*•|]|\d+[.)])\s*\S")
+FLAGGED = re.compile(r"widerspr|unklar|klär|diskrepan|abweich|strittig|siehe", re.I)
+
+
+def one_sided_lists(text: str, found: list[dict]) -> list[dict]:
+    """Eine Medikationsliste mit nur einer Seite wird leicht so übernommen, auch wenn der Widerspruch weiter unten steht."""
+    out = []
+    for f in found:
+        if not f.get("arznei"):
+            continue
+        lines = [z for z in text.splitlines() if LIST_LINE.match(z) and f["arznei"] in extract_drugs(z)]
+        have = {k for z in lines for k in extract_values(z)}
+        left, right = ({tuple(k) for k in side} for side in f["seiten"])
+        if bool(have & left) != bool(have & right) and not any(FLAGGED.search(z) for z in lines):
+            out.append(_finding("widerspruch", "hoch", next(z for z in lines if set(extract_values(z)) & (left | right)).strip(), f"{f['stelle']} / {f['quelle']}",
+                                f"Die Liste nennt nur eine Seite. {f['begruendung']}", "In der Liste beide Angaben mit Dokument nennen und als ungeklärt kennzeichnen."))
     return out
 
 

@@ -10,6 +10,7 @@ Auftragsverlauf, Ziehen und Ablegen von Dateien, formatierte Ergebnisanzeige, Be
 |---|---|---|
 | bekannte Grenze aus 0.2.0 | vertauschte Morgen- und Abendwerte galten als belegt | `assignment.py` prüft Werte je Eintrag |
 | echter Lauf, `qwen3:4b-instruct` | EDITOR erklärte bei widersprüchlichen Quellen eine Dosis eigenmächtig für gültig, **THANOS gab es frei**, das Bewertungsskript auch | Regel dagegen; Bewertungsfall verschärft |
+| echter Lauf, `qwen3:4b-instruct` | Widerspruch im Text genannt, Medikationsliste aber mit nur einer Dosis | Listen müssen beide Angaben oder einen Hinweis enthalten |
 | echter Lauf, qwen3.5:9b | THANOS lehnte ein richtiges Ergebnis ab, weil sich die *Quellen* widersprachen | Einwände werden einzeln eingeordnet; der Widerspruch steht als Klärungspunkt im Bericht |
 | echter Lauf, qwen3.5:9b | THANOS nannte Mängel, die sich selbst widerlegten | Mängel müssen belegt sein, sonst nur Hinweis |
 | echte Rückfrage | „Abend“ wurde mit dem Wert von 15:00 Uhr beantwortet | Anweisung ergänzt, Warnung bei unpassender Tageszeit |
