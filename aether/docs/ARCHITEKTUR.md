@@ -22,6 +22,7 @@ Benutzer ──► GUI / Kommandozeile
 | `context.py` | lange Dokumente: Abschnitte für ANALYST, wörtliche Auszüge für die übrigen Schritte |
 | `factcheck.py` | Regelabgleich von Werten, Dosierungen, Zeiten, Arzneimitteln |
 | `assignment.py` | Zuordnung Wert ↔ Zeitpunkt und Dosis ↔ Arzneimittel, Widersprüche zwischen Quellen |
+| `request.py` | zählbare Vorgaben im Auftrag („höchstens drei Sätze“) |
 | `store.py` | SQLite; Ergebnis, Übergabe und Nachricht in einer Transaktion |
 | `providers/router.py` | einziger Weg zum Modell; setzt Modus, Freigabe, Budget durch |
 | `export.py` | Status-Export nach Positivliste |
