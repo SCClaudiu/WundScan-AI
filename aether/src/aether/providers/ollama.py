@@ -79,19 +79,29 @@ class OllamaProvider:
     def loaded(self) -> list[dict]:
         return self._get("/api/ps").get("models", [])
 
-    def _relieve(self) -> None:
-        """Entlädt das Modell, wenn der Arbeitsspeicher knapp wird und nichts rechnet; der nächste Aufruf lädt es neu.
-
-        Ollamas Modellserver hebt frühere Anfragen auf und wuchs im Test von 7 auf 14 GB, bis das System ihn beendete."""
-        if psutil.virtual_memory().available >= MIN_FREE_GB * 1e9:
-            return
-        for m in self.loaded():
-            conn, resp = self._request("POST", "/api/generate", {"model": m["name"], "keep_alive": 0}, timeout=30)
+    def _unload(self, names: list[str]) -> None:
+        for name in names:
+            conn, resp = self._request("POST", "/api/generate", {"model": name, "keep_alive": 0}, timeout=30)
             resp.read()
             conn.close()
         end = time.monotonic() + 20
-        while self.loaded() and time.monotonic() < end:
+        while names and any(m["name"] in names for m in self.loaded()) and time.monotonic() < end:
             time.sleep(0.2)
+
+    def _relieve(self, entry: dict) -> None:
+        """Schafft Platz, solange nichts rechnet. Ein entladenes Modell lädt der nächste Aufruf von selbst neu.
+
+        Zwei Ursachen führten im Test zum Abbruch durch das System: Ollama hält nach einem Modellwechsel beide Modelle geladen, und der
+        Modellserver hebt frühere Anfragen auf (Wachstum von 7 auf 14 GB)."""
+        def short(needed: float) -> bool:
+            return psutil.virtual_memory().available - needed < MIN_FREE_GB * 1e9
+        names = [m["name"] for m in self.loaded()]
+        others = [n for n in names if n != entry["name"]]
+        # Dateigröße plus geschätzter Bedarf für Kontext und Arbeitspuffer
+        if others and short(0 if entry["name"] in names else entry["size"] * 1.2 + 2e9):
+            self._unload(others)
+        if entry["name"] in names and short(0):
+            self._unload([entry["name"]])
 
     def resolve(self, wanted: str) -> dict:
         models = self.models()
@@ -112,18 +122,18 @@ class OllamaProvider:
                                             f"Empfehlung: ollama pull {PREFERRED[0]}")
 
     def complete(self, model: str, request: Request) -> Completion:
+        entry = self.resolve(model)
         with self._lock:
             if self._active == 0:
-                self._relieve()
+                self._relieve(entry)
             self._active += 1
         try:
-            return self._complete(model, request)
+            return self._complete(entry, request)
         finally:
             with self._lock:
                 self._active -= 1
 
-    def _complete(self, model: str, request: Request) -> Completion:
-        entry = self.resolve(model)
+    def _complete(self, entry: dict, request: Request) -> Completion:
         need = estimate_tokens(request.system + request.user) + OUTPUT_RESERVE
         if need > self.num_ctx:
             # Ollama würde zu lange Eingaben sonst stillschweigend kürzen.

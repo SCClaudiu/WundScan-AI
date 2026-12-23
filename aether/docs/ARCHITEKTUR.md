@@ -51,6 +51,7 @@ Benutzer ──► GUI / Kommandozeile
   höchstens Text verfälschen. EDITOR-Code wird nur gespeichert, nie gestartet.
 - **Speicherschutz.** Vor jedem lokalen Aufruf wird der freie Arbeitsspeicher geprüft. Unter 4 GB wird das Modell entladen und neu geladen,
   weil Ollamas Zwischenspeicher sonst mit jeder Anfrage wächst.
+  Vor dem Laden eines anderen Modells wird das bisherige entladen, wenn beide zusammen nicht passen.
 - **Stillstand.** Ändert EDITOR nichts mehr, endet die Schleife mit „Prüfung nötig“ statt weitere Runden zu rechnen.
 - **Ein Auftrag gleichzeitig** je Datenordner (Dateisperre).
 

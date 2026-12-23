@@ -40,10 +40,11 @@ class FakeOllama:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path == "/api/generate":
                     assert body["keep_alive"] == 0 and "prompt" not in body
-                    outer.loaded, outer.unloads = [], outer.unloads + 1
+                    outer.loaded = [m for m in outer.loaded if m["name"] != body["model"]]
+                    outer.unloads += 1
                     return self._send(b"{}")
                 outer.chats.append(body)
-                outer.loaded = [{"name": body["model"]}]
+                outer.loaded = [m for m in outer.loaded if m["name"] != body["model"]] + [{"name": body["model"]}]
                 kind = next(k for k, s in SCHEMAS.items() if s == body["format"])
                 req = Request("", kind, "", body["messages"][1]["content"], {}, lambda: False)
                 text = SimulatedProvider().complete("", req).text
@@ -195,3 +196,18 @@ def test_model_is_unloaded_when_memory_is_short(make, ollama, monkeypatch):
     assert orch.execute(example_run(orch)) == "fertig" and ollama.unloads == 0
     free[0] = 1e9
     assert orch.execute(example_run(orch)) == "fertig" and ollama.unloads > 0
+
+
+def test_other_model_is_unloaded_before_loading_a_second_one(make, ollama, monkeypatch):
+    from types import SimpleNamespace
+
+    from aether.providers import ollama as module
+    free = [9e9]        # genug für den Betrieb, zu wenig für ein zweites Modell (5,2 GB Datei)
+    monkeypatch.setattr(module.psutil, "virtual_memory", lambda: SimpleNamespace(available=free[0]))
+    ollama.loaded = [{"name": "anderes:9b"}]
+    orch = make(mode="LOCAL", ollama_url=ollama.url)
+    assert orch.execute(example_run(orch)) == "fertig"
+    assert [m["name"] for m in ollama.loaded] == ["qwen3:8b"] and ollama.unloads == 1
+    free[0], ollama.loaded = 20e9, [{"name": "anderes:9b"}]       # viel Platz: beide dürfen bleiben
+    assert orch.execute(example_run(orch)) == "fertig"
+    assert len(ollama.loaded) == 2 and ollama.unloads == 1
