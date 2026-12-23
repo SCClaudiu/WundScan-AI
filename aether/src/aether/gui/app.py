@@ -155,7 +155,7 @@ class AgentCard(QFrame):
         status = next((x for x in ("laeuft", "blockiert", "fehler") if x in states),
                       "fertig" if states and set(states) == {"fertig"} else "ausstehend")
         label, color = STATE[status]
-        self.state.setText(f"<b style='color:{color}'>● {label}</b><br><span style='color:#94a3b8'>{states.count('fertig')}/{len(states)} Schritte</span>")
+        self.state.setText(f"<b style='color:{color}'>● {label}</b><br><span style='color:#94a3b8'>{states.count('fertig')}/{len(states)} Schritte&nbsp;</span>")
         self._model = next((s["model"] for s in reversed(steps) if s["model"]), "")
         if status != "laeuft":
             self._since, self._tokens = None, 0
@@ -303,7 +303,7 @@ class MainWindow(QMainWindow):
         self.docs = DocTable()
         self.docs.dropped.connect(self._drop_docs)
         self.docs.itemChanged.connect(self._doc_checked)
-        self.docs.setHorizontalHeaderLabels(["Verwenden / Dokument", "Rolle", "Cloud"])
+        self.docs.setHorizontalHeaderLabels(["Dokument", "Rolle", "Cloud"])
         self.docs.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.docs.verticalHeader().hide()
         self.docs.setMaximumHeight(170)
