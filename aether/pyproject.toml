@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aether"
+version = "0.3.0"
+description = "Lokales Vier-Agenten-System (THANOS, ANALYST, VERIFIER, EDITOR)"
+requires-python = ">=3.11"
+dependencies = ["psutil>=5.9", "pypdf>=5.0"]
+
+[project.optional-dependencies]
+gui = ["PySide6-Essentials>=6.7"]
+cloud = ["openai>=3.0", "anthropic>=2.0"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+aether = "aether.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["ollama: echte Modellaufrufe gegen einen laufenden Ollama-Server"]

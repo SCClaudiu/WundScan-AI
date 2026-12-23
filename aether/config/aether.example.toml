@@ -1,0 +1,40 @@
+# AETHER-Konfiguration. Kopieren nach  <Datenordner>/aether.toml
+# (macOS: ~/Library/Application Support/AETHER/aether.toml).
+# NIEMALS API-Schlüssel hier eintragen. Schlüssel kommen aus den Umgebungsvariablen
+# OPENAI_API_KEY / ANTHROPIC_API_KEY oder dem macOS-Schlüsselbund.
+
+modus = "LOCAL"            # LOCAL | HYBRID | CLOUD | TEST
+max_parallel = 2           # gleichzeitige Agentenschritte
+# dashboard_pfad = "/Pfad/zu/deiner/Statusseite/dashboard.json"
+
+[ollama]
+url = "http://127.0.0.1:11434"   # nur Loopback-Adressen werden akzeptiert
+num_ctx = 16384
+max_modell_gb = 12.0       # Obergrenze Modelldatei; lässt bei 24 GB Luft für macOS + Kontext
+timeout_s = 900
+
+# "auto" = bestes installiertes Modell unterhalb von max_modell_gb
+[lokale_modelle]
+THANOS = "auto"
+ANALYST = "auto"
+VERIFIER = "auto"
+EDITOR = "auto"
+
+# Nur HYBRID/CLOUD. In HYBRID läuft jeder hier nicht genannte Agent lokal.
+[cloud_modelle]
+# VERIFIER = "anthropic:claude-opus-5-6"
+# EDITOR = "openai:gpt-6-sol"
+
+[cloud]
+max_kosten_usd_pro_lauf = 1.0
+max_output_tokens = 16000
+
+# USD je 1 Mio. Tokens [Eingabe, Ausgabe]. Ohne Preiseintrag wird ein Cloud-Modell
+# NICHT aufgerufen, weil das Budget sonst nicht überwacht werden könnte.
+# Preise ändern sich: vor produktiver Nutzung auf den Anbieterseiten prüfen.
+[preise]
+"anthropic:claude-opus-5-6" = [4.0, 20.0]
+"anthropic:claude-sonnet-5-6" = [2.0, 10.0]
+"anthropic:claude-haiku-5-5" = [0.5, 2.5]
+"openai:gpt-6-sol" = [2.0, 10.0]
+"openai:gpt-6-luna" = [0.1, 0.5]
